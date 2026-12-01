@@ -44,6 +44,15 @@
   - Berechnungsfaktor `0.22` (Bewölkt · 17°C in Zürich) und Batterie-Start-SoC `64%` reproduzieren exakt die Ausgangswerte aus `Bildvorlage.png` (`10 kWp -> 2.2 kW`, `1.2 kW Verbrauch`, `1.0 kW` Batterieladung, `0.0 kW` Ausgeglichen).
   - Wiederverwendbarer `ScenarioWorkspace` für `/`, `/szenarien/neu` und `/szenarien/[id]/bearbeiten`, um Code-Duplikation zu vermeiden.
 
+### Schritt 3 – Vertikaler Slice (Hauptworkflow End-to-End mit MongoDB) (2026-12-01)
+- **Anlass / Ziel:** Vollständiger funktionaler Durchstich von der Live-Simulation im Cockpit über das Speichern, Laden, Bearbeiten und Löschen von Szenarien in MongoDB.
+- **KI-Unterstützung:** Implementierung der Domänenlogik (`src/lib/energy/types.ts`, `calculator.ts`, `validation.ts`), des MongoDB-CRUD-Repositories (`src/lib/server/scenarios.ts`), aller 9 wiederverwendbaren Svelte-5-Komponenten (`src/lib/components/*`) sowie der Routen `/`, `/szenarien`, `/szenarien/neu` und `/szenarien/[id]/bearbeiten`.
+- **Eigene Steuerung / Prüfung:** Abnahme von Schritt 2, Commit & Push auf GitHub sowie fachlicher Hinweis, dass der statische Solar-Faktor nur eine Prototyp-Vereinfachung ist und langfristig durch ein wetterbasiertes Berechnungsmodell ersetzt werden muss.
+- **Besondere Entscheidungen:**
+  - Kapselung der PV-Ertragsschätzung in `estimateSolarOutputKw(pvKwp, weather)` inkl. `WeatherProfile`-Schnittstelle als klarer Erweiterungspunkt für ein künftiges wetterbasiertes Berechnungsmodell.
+  - Serverseitige Neuberechnung von `summary` bei jedem Create/Update in `src/lib/server/scenarios.ts`.
+  - Verwendung von `{#key ...}` beim Laden/Wechseln von Szenarien, damit Svelte-5-State beim Wechsel zwischen Szenarien und Demo-Ansicht sauber zurückgesetzt wird.
+
 ---
 
 ## Reflexionsnotizen (für Kapitel 6.3 der README)

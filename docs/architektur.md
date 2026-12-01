@@ -92,7 +92,8 @@ export interface EnergyScenario {
 
 Die Berechnungslogik ist **isomorph** (rein funktional, keine DOM- oder DB-Abhängigkeiten) und wird sowohl im Browser für Live-Updates als auch serverseitig vor dem Schreiben in MongoDB ausgeführt:
 
-1. **Aktuelle Solarleistung:** `solarKw = round1(pvKwp * SOLAR_WEATHER_FACTOR)` mit `SOLAR_WEATHER_FACTOR = 0.22` (Zürich, Bewölkt · 17°C).
+1. **Aktuelle Solarleistung:** `solarKw = estimateSolarOutputKw(pvKwp, weather)` mit aktuell `solarYieldFactor = 0.22` (Zürich, Bewölkt · 17°C).
+   > **Architektur-Hinweis (bekannte Prototyp-Vereinfachung):** Der statische Faktor (`0.22`) ist nur für den aktuellen Prototyp-Stand gesetzt. Langfristig gehört an diese gekapselte Stelle (`estimateSolarOutputKw`) ein physikalisches, wetterbasiertes Berechnungsmodell (z. B. anhand von Globalstrahlung in W/m², Bewölkungsgrad, Sonnenstand, Temperatur-Derating und Modulwirkungsgrad via Wetter-API).
 2. **Verbrauch:**
    - `wallboxKw = consumers.evCharging ? 11.0 : 0.0`
    - `householdConsumersKw = (light ? 0.3 : 0) + (cooking ? 2.2 : 0) + (washingMachine ? 1.8 : 0)`
