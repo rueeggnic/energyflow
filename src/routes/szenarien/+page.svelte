@@ -1,9 +1,26 @@
 <script lang="ts">
+	import { invalidateAll } from '$app/navigation';
 	import FeedbackBanner from '#lib/components/FeedbackBanner.svelte';
 	import ScenarioCard from '#lib/components/ScenarioCard.svelte';
+	import ToastNotification from '#lib/components/ToastNotification.svelte';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
+	let retrying = $state(false);
+
+	let activeToastMessage = $derived(form?.message ?? data.bannerMessage ?? null);
+	let activeToastVariant = $derived<'success' | 'error'>(
+		form?.message ? (form.success ? 'success' : 'error') : 'success'
+	);
+
+	async function handleRetry() {
+		retrying = true;
+		try {
+			await invalidateAll();
+		} finally {
+			retrying = false;
+		}
+	}
 </script>
 
 <svelte:head>
@@ -29,11 +46,53 @@
 		</a>
 	</div>
 
-	<div class="mt-5 space-y-3">
+	<!-- Kompakte Statuszeile -->
+	<div
+		class="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200/80 bg-white px-4 py-2.5 text-xs text-slate-600 shadow-xs"
+	>
+		<div class="flex flex-wrap items-center gap-3">
+			<span class="inline-flex items-center gap-1.5 font-semibold">
+				<span
+					class="h-2 w-2 rounded-full {data.dbError
+						? 'bg-rose-500'
+						: 'bg-emerald-500'}"
+				></span>
+				{data.dbError ? 'MongoDB nicht verfügbar' : 'MongoDB verbunden'}
+			</span>
+			{#if !data.dbError}
+				<span class="text-slate-300">|</span>
+				<span>
+					<strong>{data.scenarios.length}</strong>
+					{data.scenarios.length === 1 ? ' Szenario gespeichert' : ' Szenarien gespeichert'}
+				</span>
+			{/if}
+		</div>
+
+		{#if data.dbError}
+			<button
+				type="button"
+				onclick={handleRetry}
+				disabled={retrying}
+				class="rounded-lg border border-slate-300 bg-slate-50 px-3 py-1 font-semibold text-slate-700 transition-colors hover:bg-slate-100 disabled:opacity-60"
+			>
+				{retrying ? 'Prüfe…' : 'Erneut versuchen'}
+			</button>
+		{:else}
+			<a href="/api/health" class="font-medium text-slate-500 hover:text-slate-800 hover:underline">
+				DB-Status prüfen
+			</a>
+		{/if}
+	</div>
+
+	<div class="mt-4 space-y-3">
 		{#if form?.message}
-			<FeedbackBanner variant={form.success ? 'success' : 'error'} message={form.message} />
+			<FeedbackBanner
+				variant={form.success ? 'success' : 'error'}
+				message={form.message}
+				dismissible
+			/>
 		{:else if data.bannerMessage}
-			<FeedbackBanner variant="success" message={data.bannerMessage} />
+			<FeedbackBanner variant="success" message={data.bannerMessage} dismissible />
 		{/if}
 
 		{#if data.dbError}
@@ -76,3 +135,9 @@
 		</div>
 	{/if}
 </div>
+
+{#if activeToastMessage}
+	{#key activeToastMessage}
+		<ToastNotification variant={activeToastVariant} message={activeToastMessage} />
+	{/key}
+{/if}

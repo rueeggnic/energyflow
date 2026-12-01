@@ -33,7 +33,7 @@ Dieses Dokument beschreibt verbindliche Projektregeln, Architektur-Leitplanken u
 - **Styling:** Tailwind CSS (klar strukturiert, ausgerichtet an `Bildvorlage.png`)
 - **Datenbank:** MongoDB über den offiziellen Node-Treiber (`mongodb`), gekapselt in `src/lib/server/db.ts` und `src/lib/server/scenarios.ts` (Collection: `scenarios`)
 - **Architektur-Referenz:** Vollständiges Datenmodell, Routen- und Komponentenplan in `docs/architektur.md`
-- **Deployment:** Deployment-ready für Netlify (Adapter & Environment Variables)
+- **Deployment:** Netlify (`@sveltejs/adapter-netlify` in `vite.config.ts` & `netlify.toml`), Live-URL: `https://energyflowdashboard.netlify.app/`
 - **Repository:** `https://github.com/rueeggnic/energyflow`
 - **Sprache:** UI, Dokumentation und Kommentare in Schweizer Hochdeutsch (ohne «ß», d. h. `ss`). Code-Bezeichner (Variablen, Typen, Dateinamen in `src/`) konsistent in Englisch oder klar benannt.
 

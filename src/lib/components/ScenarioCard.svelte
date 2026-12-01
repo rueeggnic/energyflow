@@ -12,6 +12,7 @@
 	}
 
 	let { scenario }: Props = $props();
+	let confirmingDelete = $state(false);
 	let deleting = $state(false);
 
 	let activeConsumerLabels = $derived(
@@ -42,7 +43,9 @@
 	);
 </script>
 
-<article class="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-xs transition-shadow hover:shadow-sm">
+<article
+	class="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-xs transition-shadow hover:shadow-sm"
+>
 	<div class="flex flex-wrap items-start justify-between gap-3">
 		<div>
 			<div class="flex flex-wrap items-center gap-2">
@@ -96,41 +99,78 @@
 	</dl>
 
 	<div class="mt-4 flex flex-wrap items-center justify-end gap-2">
-		<a
-			href="/?szenario={scenario.id}"
-			class="rounded-lg bg-slate-900 px-3.5 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-slate-800"
-		>
-			Im Cockpit laden
-		</a>
-		<a
-			href="/szenarien/{scenario.id}/bearbeiten"
-			class="rounded-lg border border-slate-300 bg-white px-3.5 py-1.5 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50"
-		>
-			Bearbeiten
-		</a>
-		<form
-			method="POST"
-			action="?/delete"
-			use:enhance={({ cancel }) => {
-				if (!confirm(`Szenario «${scenario.name}» wirklich aus MongoDB löschen?`)) {
-					cancel();
-					return;
-				}
-				deleting = true;
-				return async ({ update }) => {
-					deleting = false;
-					await update();
-				};
-			}}
-		>
-			<input type="hidden" name="id" value={scenario.id} />
-			<button
-				type="submit"
-				disabled={deleting}
-				class="rounded-lg border border-rose-200 bg-rose-50 px-3.5 py-1.5 text-xs font-semibold text-rose-700 transition-colors hover:bg-rose-100 disabled:opacity-60"
+		{#if confirmingDelete}
+			<div
+				class="flex flex-wrap items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-1.5"
 			>
-				{deleting ? 'Lösche…' : 'Löschen'}
+				<span class="text-xs font-medium text-rose-900">Wirklich aus MongoDB löschen?</span>
+				<form
+					method="POST"
+					action="?/delete"
+					use:enhance={() => {
+						deleting = true;
+						return async ({ update }) => {
+							deleting = false;
+							confirmingDelete = false;
+							await update();
+						};
+					}}
+				>
+					<input type="hidden" name="id" value={scenario.id} />
+					<button
+						type="submit"
+						disabled={deleting}
+						class="inline-flex items-center gap-1.5 rounded-lg bg-rose-600 px-3 py-1 text-xs font-semibold text-white transition-colors hover:bg-rose-700 disabled:opacity-60"
+					>
+						{#if deleting}
+							<svg class="h-3.5 w-3.5 animate-spin" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+								<circle
+									class="opacity-25"
+									cx="12"
+									cy="12"
+									r="10"
+									stroke="currentColor"
+									stroke-width="3"
+								/>
+								<path
+									class="opacity-75"
+									fill="currentColor"
+									d="M4 12a8 8 0 0 1 8-8v3a5 5 0 0 0-5 5H4Z"
+								/>
+							</svg>
+						{/if}
+						{deleting ? 'Lösche…' : 'Ja, löschen'}
+					</button>
+				</form>
+				<button
+					type="button"
+					disabled={deleting}
+					onclick={() => (confirmingDelete = false)}
+					class="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
+				>
+					Abbrechen
+				</button>
+			</div>
+		{:else}
+			<a
+				href="/?szenario={scenario.id}"
+				class="rounded-lg bg-slate-900 px-3.5 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-slate-800"
+			>
+				Im Cockpit laden
+			</a>
+			<a
+				href="/szenarien/{scenario.id}/bearbeiten"
+				class="rounded-lg border border-slate-300 bg-white px-3.5 py-1.5 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50"
+			>
+				Bearbeiten
+			</a>
+			<button
+				type="button"
+				onclick={() => (confirmingDelete = true)}
+				class="rounded-lg border border-rose-200 bg-rose-50 px-3.5 py-1.5 text-xs font-semibold text-rose-700 transition-colors hover:bg-rose-100"
+			>
+				Löschen
 			</button>
-		</form>
+		{/if}
 	</div>
 </article>

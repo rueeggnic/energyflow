@@ -1,6 +1,8 @@
 import {
 	CONFIG_LIMITS,
 	DEFAULT_WEATHER_PROFILE,
+	type EnergyFlowSummary,
+	type EnergySystemConfig,
 	type ScenarioInput,
 	type ScenarioStatus
 } from '#lib/energy/types.ts';
@@ -13,6 +15,11 @@ export interface ValidationResult {
 	data?: ScenarioInput;
 }
 
+export interface ConfigurationWarning {
+	code: string;
+	message: string;
+}
+
 function parseNumber(raw: FormDataEntryValue | null, fallback: number): number {
 	if (typeof raw !== 'string' || raw.trim() === '') return fallback;
 	const parsed = Number(raw);
@@ -23,23 +30,21 @@ function parseBool(raw: FormDataEntryValue | null): boolean {
 	return raw === 'true' || raw === 'on' || raw === '1';
 }
 
-export function parseAndValidateScenarioForm(formData: FormData): ValidationResult {
+export function validateScenarioInput(input: ScenarioInput): ValidationResult {
 	const errors: Record<string, string> = {};
 
-	const name = String(formData.get('name') ?? '').trim();
-	const location = String(formData.get('location') ?? DEFAULT_WEATHER_PROFILE.location).trim();
-	const description = String(formData.get('description') ?? '').trim();
-	const rawStatus = String(formData.get('status') ?? 'gespeichert').trim() as ScenarioStatus;
-
-	const pvKwp = parseNumber(formData.get('pvKwp'), 10);
-	const batteryCapacityKwh = parseNumber(formData.get('batteryCapacityKwh'), 12);
-	const batterySocPercent = parseNumber(formData.get('batterySocPercent'), 64);
-	const baseLoadKw = parseNumber(formData.get('baseLoadKw'), 1.2);
+	const name = input.name.trim();
+	const location = input.location.trim();
+	const description = input.description.trim();
+	const status = input.status;
+	const { pvKwp, batteryCapacityKwh, batterySocPercent, baseLoadKw, consumers } = input.config;
 
 	if (name.length < 2) {
 		errors.name = 'Bitte gib einen Szenario-Namen mit mindestens 2 Zeichen ein.';
 	} else if (name.length > 80) {
 		errors.name = 'Der Szenario-Name darf maximal 80 Zeichen lang sein.';
+	} else if (!/[a-zA-Z0-9äöüÄÖÜ]/.test(name)) {
+		errors.name = 'Der Szenario-Name muss mindestens einen Buchstaben oder eine Zahl enthalten.';
 	}
 
 	if (location.length < 2) {
@@ -52,7 +57,7 @@ export function parseAndValidateScenarioForm(formData: FormData): ValidationResu
 		errors.description = 'Die Notiz darf maximal 300 Zeichen lang sein.';
 	}
 
-	if (!VALID_STATUSES.includes(rawStatus)) {
+	if (!VALID_STATUSES.includes(status)) {
 		errors.status = 'Ungültiger Status gewählt.';
 	}
 
@@ -99,19 +104,72 @@ export function parseAndValidateScenarioForm(formData: FormData): ValidationResu
 			name,
 			location,
 			description,
-			status: rawStatus,
+			status,
 			config: {
 				pvKwp,
 				batteryCapacityKwh,
 				batterySocPercent,
 				baseLoadKw,
 				consumers: {
-					light: parseBool(formData.get('consumer_light')),
-					cooking: parseBool(formData.get('consumer_cooking')),
-					washingMachine: parseBool(formData.get('consumer_washingMachine')),
-					evCharging: parseBool(formData.get('consumer_evCharging'))
+					light: Boolean(consumers.light),
+					cooking: Boolean(consumers.cooking),
+					washingMachine: Boolean(consumers.washingMachine),
+					evCharging: Boolean(consumers.evCharging)
 				}
 			}
 		}
 	};
+}
+
+export function parseAndValidateScenarioForm(formData: FormData): ValidationResult {
+	return validateScenarioInput({
+		name: String(formData.get('name') ?? ''),
+		location: String(formData.get('location') ?? DEFAULT_WEATHER_PROFILE.location),
+		description: String(formData.get('description') ?? ''),
+		status: String(formData.get('status') ?? 'gespeichert').trim() as ScenarioStatus,
+		config: {
+			pvKwp: parseNumber(formData.get('pvKwp'), 10),
+			batteryCapacityKwh: parseNumber(formData.get('batteryCapacityKwh'), 12),
+			batterySocPercent: parseNumber(formData.get('batterySocPercent'), 64),
+			baseLoadKw: parseNumber(formData.get('baseLoadKw'), 1.2),
+			consumers: {
+				light: parseBool(formData.get('consumer_light')),
+				cooking: parseBool(formData.get('consumer_cooking')),
+				washingMachine: parseBool(formData.get('consumer_washingMachine')),
+				evCharging: parseBool(formData.get('consumer_evCharging'))
+			}
+		}
+	});
+}
+
+export function getConfigurationWarnings(
+	config: EnergySystemConfig,
+	summary: EnergyFlowSummary
+): ConfigurationWarning[] {
+	const warnings: ConfigurationWarning[] = [];
+
+	if (config.pvKwp === 0 && config.batteryCapacityKwh > 0) {
+		warnings.push({
+			code: 'battery_without_pv',
+			message:
+				'Batteriespeicher ohne PV-Leistung: Der Speicher kann aktuell nicht über Solarstrom geladen werden.'
+		});
+	}
+
+	if (summary.gridMode === 'grid_import' && Math.abs(summary.gridPowerKw) >= 8) {
+		warnings.push({
+			code: 'high_grid_import',
+			message: `Hoher Netzbezug (${Math.abs(summary.gridPowerKw).toFixed(1)} kW): Prüfe, ob energieintensive Verbraucher zeitlich verschoben werden können.`
+		});
+	}
+
+	if (summary.totalConsumptionKw === 0) {
+		warnings.push({
+			code: 'zero_consumption',
+			message:
+				'Gesamtverbrauch beträgt 0.0 kW – prüfe, ob ein realistischer Grundverbrauch eingestellt ist.'
+		});
+	}
+
+	return warnings;
 }

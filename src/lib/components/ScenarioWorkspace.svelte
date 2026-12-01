@@ -171,6 +171,7 @@
 				bind:description
 				bind:status
 				{config}
+				{summary}
 				{feedback}
 				onReset={handleReset}
 			/>

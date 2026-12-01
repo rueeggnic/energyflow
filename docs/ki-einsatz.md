@@ -53,6 +53,22 @@
   - Serverseitige Neuberechnung von `summary` bei jedem Create/Update in `src/lib/server/scenarios.ts`.
   - Verwendung von `{#key ...}` beim Laden/Wechseln von Szenarien, damit Svelte-5-State beim Wechsel zwischen Szenarien und Demo-Ansicht sauber zurückgesetzt wird.
 
+### Schritt 4 – Validierungen, Fehlermeldungen & Statusanzeigen (2026-12-01)
+- **Anlass / Ziel:** Erhöhung der Robustheit und Nutzerführung durch konsistente Client-/Server-Validierung, Plausibilitätshinweise, Toast-Meldungen, Ladeindikatoren und Fehlerseite.
+- **KI-Unterstützung:** Ausbau von `src/lib/energy/validation.ts` (`validateScenarioInput`, `getConfigurationWarnings`), Erstellung von `ToastNotification.svelte` und `src/routes/+error.svelte`, Inline-Validierung in `ScenarioSavePanel.svelte`, Inline-Löschbestätigung in `ScenarioCard.svelte` sowie globaler Navigations-Ladebalken und DB-Statuszeile auf `/szenarien`.
+- **Eigene Steuerung / Prüfung:** Test und Bestätigung des vertikalen Durchstichs aus Schritt 3 gegen MongoDB Atlas (`cluster0`), Freigabe von Schritt 4 und Weiterleitung zu Schritt 5.
+- **Besondere Entscheidungen:**
+  - Gemeinsame isomorphe Validierungsfunktion für Client und Server (`validateScenarioInput`) verhindert abweichende Fehlerlogik.
+  - Ersetzen des nativen Browser-`confirm()` durch eine Inline-Bestätigung mit Lade-Spinner für konsistente UX.
+
+### Schritt 5 – Dokumentation (`README.md`) & Deployment-Check (2026-12-01)
+- **Anlass / Ziel:** Erstellung der vollständigen Projektdokumentation in `README.md` exakt gemäss `VORLAGE_README.md` (inkl. Kapitel 6 KI-Deklaration) sowie Absicherung der Netlify-Deployment-Konfiguration.
+- **KI-Unterstützung:** Installation und Einbindung von `@sveltejs/adapter-netlify` (`7.1.0`) in `vite.config.ts`, Anlage von `netlify.toml`, Wiederherstellung der versehentlich gelöschten `.env.example`, Verfassen von `README.md` sowie Aktualisierung von `AGENTS.md` und `docs/ki-einsatz.md`.
+- **Eigene Steuerung / Prüfung:** Eigenständiges Deployment der App auf Netlify (`https://energyflowdashboard.netlify.app/`) und Freigabe von Schritt 5.
+- **Besondere Entscheidungen:**
+  - Expliziter Wechsel von `@sveltejs/adapter-auto` zu `@sveltejs/adapter-netlify` (`edge: false`) für reproduzierbare Node.js Serverless Functions mit `mongodb`-Treiber.
+  - Wiederherstellung von `.env.example`, während `.env` über `.gitignore` strikt aus Git ausgeschlossen bleibt.
+
 ---
 
 ## Reflexionsnotizen (für Kapitel 6.3 der README)
