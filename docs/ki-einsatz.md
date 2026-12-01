@@ -35,6 +35,15 @@
   - TypeScript + Tailwind CSS gewählt für typsichere Energiefluss-Berechnungen und saubere spätere Anpassung an `Bildvorlage.png`.
   - Trennung von `.env.example` (versioniert) und `.env` (in `.gitignore`, nicht versioniert).
 
+### Schritt 2 – Informationsarchitektur, Datenmodell & Komponentenplan (2026-12-01)
+- **Anlass / Ziel:** Verbindliche Definition von Routen, MongoDB-Dokumentstruktur (`scenarios`), isomorpher Energiefluss-Berechnungslogik und wiederverwendbarer Svelte-Komponenten vor der Umsetzung des vertikalen Durchstichs.
+- **KI-Unterstützung:** Ausarbeitung von `docs/architektur.md` (Routenmatrix, TypeScript-Datenmodell, Berechnungsformeln abgestimmt auf `Bildvorlage.png`, Komponentenplan) sowie Aktualisierung von `AGENTS.md` und `docs/ki-einsatz.md`.
+- **Eigene Steuerung / Prüfung:** Freigabe von Schritt 1, Commit & Push auf GitHub, Auftrag zur Ausarbeitung von Schritt 2 vor der Implementierung.
+- **Besondere Entscheidungen:**
+  - Isomorphe Berechnungslogik (`src/lib/energy/calculator.ts`): Client berechnet live, Server berechnet `summary` beim Speichern verbindlich neu (Single Source of Truth).
+  - Berechnungsfaktor `0.22` (Bewölkt · 17°C in Zürich) und Batterie-Start-SoC `64%` reproduzieren exakt die Ausgangswerte aus `Bildvorlage.png` (`10 kWp -> 2.2 kW`, `1.2 kW Verbrauch`, `1.0 kW` Batterieladung, `0.0 kW` Ausgeglichen).
+  - Wiederverwendbarer `ScenarioWorkspace` für `/`, `/szenarien/neu` und `/szenarien/[id]/bearbeiten`, um Code-Duplikation zu vermeiden.
+
 ---
 
 ## Reflexionsnotizen (für Kapitel 6.3 der README)
