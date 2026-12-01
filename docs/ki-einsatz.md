@@ -69,6 +69,14 @@
   - Expliziter Wechsel von `@sveltejs/adapter-auto` zu `@sveltejs/adapter-netlify` (`edge: false`) für reproduzierbare Node.js Serverless Functions mit `mongodb`-Treiber.
   - Wiederherstellung von `.env.example`, während `.env` über `.gitignore` strikt aus Git ausgeschlossen bleibt.
 
+### Schritt 6 – Live-Wetter-API (Open-Meteo) & UI-Feinschliff (2026-12-01)
+- **Anlass / Ziel:** Integration einer echten, API-Key-freien Wetter-API zur Übernahme des aktuellen Wetters (bei bewusstem Beibehalten der bisherigen PV-Berechnung für späteren Ausbau) sowie visueller Feinschliff eng an `Bildvorlage.png`.
+- **KI-Unterstützung:** Erstellung von `src/lib/server/weather.ts` (Open-Meteo Forecast + Geocoding, WMO-Mapping auf Deutsch, 10-Min-Cache, Fallback) und `src/routes/api/weather/+server.ts`, Anbindung in alle Cockpit-Routen, farbcodierte Custom-Slider in `src/routes/layout.css` / `SystemSliders.svelte`, dynamische Wetter-Icons in `WeatherCard.svelte`, Feinschliff an `EnergyFlowDiagram.svelte` & `ConsumerToggleCard.svelte` sowie Dokumentation als Software-Erweiterung 4.1.1 in `README.md`.
+- **Eigene Steuerung / Prüfung:** Vorgabe für Schritt 6 (Live-Wetter-API jetzt integrieren, PV-Leistungsberechnung explizit für später zurückstellen) und Freigabe des Plans.
+- **Besondere Entscheidungen:**
+  - Wahl von Open-Meteo (CC-BY 4.0, kein API-Key nötig -> direkt lauffähig auf Netlify ohne zusätzliche Secrets).
+  - Striktes Beibehalten von `solarYieldFactor = 0.22` gemäss User-Vorgabe, während reale Wettermetadaten (`temperatureC`, `conditionLabel`, `cloudCoverPercent`, `weatherCode`) bereits im `WeatherProfile` vorliegen.
+
 ---
 
 ## Reflexionsnotizen (für Kapitel 6.3 der README)

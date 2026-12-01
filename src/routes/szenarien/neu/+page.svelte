@@ -20,4 +20,4 @@
 	</div>
 {/if}
 
-<ScenarioWorkspace mode="create" action="?/create" feedback={form} />
+<ScenarioWorkspace mode="create" action="?/create" weather={data.weather} feedback={form} />

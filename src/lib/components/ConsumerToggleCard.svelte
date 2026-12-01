@@ -8,21 +8,27 @@
 	}
 
 	let { consumer, active, onToggle }: Props = $props();
+
+	let inactiveIconColor = $derived(
+		consumer.key === 'light' || consumer.key === 'washingMachine'
+			? 'bg-blue-50/70 text-blue-500'
+			: 'bg-slate-100/90 text-slate-600'
+	);
 </script>
 
 <button
 	type="button"
 	onclick={onToggle}
 	aria-pressed={active}
-	class="flex flex-col justify-between rounded-2xl border p-4 text-left transition-all {active
+	class="group flex flex-col justify-between rounded-2xl border p-4 text-left transition-all {active
 		? 'border-emerald-300 bg-emerald-50/40 shadow-sm ring-1 ring-emerald-200'
-		: 'border-slate-200/80 bg-white hover:border-slate-300 hover:shadow-xs'}"
+		: 'border-slate-200/80 bg-white shadow-2xs hover:border-slate-300 hover:shadow-xs'}"
 >
 	<div class="flex w-full items-start justify-between gap-2">
 		<div
-			class="flex h-8 w-8 items-center justify-center rounded-lg {active
+			class="flex h-8 w-8 items-center justify-center rounded-lg transition-colors {active
 				? 'bg-emerald-100 text-emerald-700'
-				: 'bg-slate-100 text-slate-500'}"
+				: inactiveIconColor}"
 			aria-hidden="true"
 		>
 			{#if consumer.key === 'light'}
@@ -58,17 +64,23 @@
 		</div>
 
 		<span
-			class="rounded-md px-2.5 py-0.5 text-xs font-semibold {active
+			class="rounded-md px-3 py-1 text-[11px] font-semibold tracking-wide transition-colors {active
 				? 'bg-emerald-600 text-white'
-				: 'bg-rose-600 text-white'}"
+				: 'bg-[#d92d3a] text-white'}"
 		>
 			{active ? 'On' : 'Off'}
 		</span>
 	</div>
 
 	<div class="mt-4">
-		<p class="text-xs font-medium text-slate-600">{consumer.label}</p>
-		<p class="mt-0.5 text-lg font-bold {active ? 'text-slate-900' : 'text-slate-500'}">
+		<p class="text-xs font-medium text-slate-700">{consumer.label}</p>
+		<p
+			class="mt-0.5 text-xl font-bold tracking-tight {active
+				? 'text-slate-900'
+				: consumer.key === 'light' || consumer.key === 'washingMachine'
+					? 'text-slate-800'
+					: 'text-slate-500'}"
+		>
 			{consumer.powerKw.toFixed(1)} kW
 		</p>
 	</div>

@@ -12,6 +12,21 @@
 		batteryCapacityKwh = $bindable(),
 		baseLoadKw = $bindable()
 	}: Props = $props();
+
+	let pvPct = $derived(
+		((pvKwp - CONFIG_LIMITS.pvKwp.min) / (CONFIG_LIMITS.pvKwp.max - CONFIG_LIMITS.pvKwp.min)) *
+			100
+	);
+	let batteryPct = $derived(
+		((batteryCapacityKwh - CONFIG_LIMITS.batteryCapacityKwh.min) /
+			(CONFIG_LIMITS.batteryCapacityKwh.max - CONFIG_LIMITS.batteryCapacityKwh.min)) *
+			100
+	);
+	let baseLoadPct = $derived(
+		((baseLoadKw - CONFIG_LIMITS.baseLoadKw.min) /
+			(CONFIG_LIMITS.baseLoadKw.max - CONFIG_LIMITS.baseLoadKw.min)) *
+			100
+	);
 </script>
 
 <section class="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-xs">
@@ -23,7 +38,7 @@
 			<label for="slider-pv" class="block text-xs font-medium text-slate-500">
 				Solarleistung (PV)
 			</label>
-			<p class="mt-0.5 text-2xl font-bold text-slate-900">
+			<p class="mt-0.5 text-2xl font-bold tracking-tight text-slate-900">
 				{Number.isInteger(pvKwp) ? pvKwp : pvKwp.toFixed(1)} kWp
 			</p>
 			<input
@@ -33,9 +48,10 @@
 				max={CONFIG_LIMITS.pvKwp.max}
 				step={CONFIG_LIMITS.pvKwp.step}
 				bind:value={pvKwp}
-				class="mt-2 h-2 w-full cursor-pointer appearance-none rounded-lg bg-slate-200 accent-amber-500"
+				style="--slider-color: #e59a1a; --slider-pct: {pvPct}%;"
+				class="energy-slider mt-2.5"
 			/>
-			<div class="mt-1 flex justify-between text-[11px] text-slate-400">
+			<div class="mt-1.5 flex justify-between text-[11px] text-slate-400">
 				<span>{CONFIG_LIMITS.pvKwp.min} kWp</span>
 				<span>{CONFIG_LIMITS.pvKwp.max} kWp</span>
 			</div>
@@ -45,7 +61,9 @@
 			<label for="slider-battery" class="block text-xs font-medium text-slate-500">
 				Batteriespeicher
 			</label>
-			<p class="mt-0.5 text-2xl font-bold text-slate-900">{batteryCapacityKwh} kWh</p>
+			<p class="mt-0.5 text-2xl font-bold tracking-tight text-slate-900">
+				{batteryCapacityKwh} kWh
+			</p>
 			<input
 				id="slider-battery"
 				type="range"
@@ -53,9 +71,10 @@
 				max={CONFIG_LIMITS.batteryCapacityKwh.max}
 				step={CONFIG_LIMITS.batteryCapacityKwh.step}
 				bind:value={batteryCapacityKwh}
-				class="mt-2 h-2 w-full cursor-pointer appearance-none rounded-lg bg-slate-200 accent-emerald-600"
+				style="--slider-color: #22a06b; --slider-pct: {batteryPct}%;"
+				class="energy-slider mt-2.5"
 			/>
-			<div class="mt-1 flex justify-between text-[11px] text-slate-400">
+			<div class="mt-1.5 flex justify-between text-[11px] text-slate-400">
 				<span>{CONFIG_LIMITS.batteryCapacityKwh.min} kWh</span>
 				<span>{CONFIG_LIMITS.batteryCapacityKwh.max} kWh</span>
 			</div>
@@ -65,7 +84,9 @@
 			<label for="slider-baseload" class="block text-xs font-medium text-slate-500">
 				Grundverbrauch Haushalt
 			</label>
-			<p class="mt-0.5 text-2xl font-bold text-slate-900">{baseLoadKw.toFixed(1)} kW</p>
+			<p class="mt-0.5 text-2xl font-bold tracking-tight text-slate-900">
+				{baseLoadKw.toFixed(1)} kW
+			</p>
 			<input
 				id="slider-baseload"
 				type="range"
@@ -73,9 +94,10 @@
 				max={CONFIG_LIMITS.baseLoadKw.max}
 				step={CONFIG_LIMITS.baseLoadKw.step}
 				bind:value={baseLoadKw}
-				class="mt-2 h-2 w-full cursor-pointer appearance-none rounded-lg bg-slate-200 accent-blue-600"
+				style="--slider-color: #4f7df3; --slider-pct: {baseLoadPct}%;"
+				class="energy-slider mt-2.5"
 			/>
-			<div class="mt-1 flex justify-between text-[11px] text-slate-400">
+			<div class="mt-1.5 flex justify-between text-[11px] text-slate-400">
 				<span>{CONFIG_LIMITS.baseLoadKw.min} kW</span>
 				<span>{CONFIG_LIMITS.baseLoadKw.max} kW</span>
 			</div>

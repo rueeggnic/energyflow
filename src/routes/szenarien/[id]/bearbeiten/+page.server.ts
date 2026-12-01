@@ -3,6 +3,7 @@ import type { Actions, PageServerLoad } from './$types';
 import { parseAndValidateScenarioForm } from '#lib/energy/validation.ts';
 import { DatabaseConfigurationError } from '#lib/server/db.ts';
 import { getScenarioById, updateScenario } from '#lib/server/scenarios.ts';
+import { getCurrentWeather } from '#lib/server/weather.ts';
 
 export const load: PageServerLoad = async ({ params }) => {
 	try {
@@ -10,7 +11,8 @@ export const load: PageServerLoad = async ({ params }) => {
 		if (!scenario) {
 			error(404, 'Szenario wurde nicht gefunden.');
 		}
-		return { scenario };
+		const weather = await getCurrentWeather(scenario.location);
+		return { scenario, weather };
 	} catch (err) {
 		if (err && typeof err === 'object' && 'status' in err) {
 			throw err;

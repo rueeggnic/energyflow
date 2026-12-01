@@ -24,19 +24,19 @@
 
 <section class="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-xs sm:p-6">
 	<div class="flex flex-wrap items-center justify-between gap-2">
-		<h3 class="text-base font-bold text-slate-900">So fliesst deine Energie</h3>
+		<h3 class="text-base font-bold tracking-tight text-slate-900">So fliesst deine Energie</h3>
 		<span class="rounded-full bg-slate-100 px-3 py-1 text-xs font-medium text-slate-600">
 			Autarkie: <strong class="text-slate-900">{summary.autarkyPercent}%</strong>
 		</span>
 	</div>
 
-	<div class="mt-4 rounded-2xl bg-slate-50/90 p-4 sm:p-6">
+	<div class="mt-4 rounded-2xl bg-[#f7f9fb] p-4 sm:p-6">
 		<div class="mx-auto grid max-w-2xl grid-cols-1 items-center gap-4 md:grid-cols-3">
 			<!-- Obere Reihe: Photovoltaik -->
 			<div class="hidden md:block"></div>
 			<div class="flex flex-col items-center">
 				<div
-					class="flex w-full max-w-52 items-center gap-3 rounded-xl border border-slate-200/80 bg-white px-4 py-3 shadow-xs"
+					class="flex w-full max-w-52 items-center gap-3 rounded-xl border border-slate-200/70 bg-white px-4 py-3 shadow-xs"
 				>
 					<div
 						class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-amber-50 text-amber-500"
@@ -48,16 +48,18 @@
 						</svg>
 					</div>
 					<div>
-						<p class="text-xs text-slate-500">Photovoltaik</p>
-						<p class="text-lg font-bold text-slate-900">{summary.solarKw.toFixed(1)} kW</p>
+						<p class="text-[11px] font-medium text-slate-500">Photovoltaik</p>
+						<p class="text-lg font-bold tracking-tight text-slate-900">
+							{summary.solarKw.toFixed(1)} kW
+						</p>
 					</div>
 				</div>
 
 				<!-- Pfeil PV -> Haus -->
 				<div class="my-1.5 flex flex-col items-center" aria-hidden="true">
 					<svg
-						class="h-8 w-5 {solarActive ? 'text-amber-500' : 'text-slate-300'}"
-						viewBox="0 0 20 32"
+						class="h-9 w-5 {solarActive ? 'text-amber-500' : 'text-slate-300'}"
+						viewBox="0 0 20 36"
 						fill="none"
 						stroke="currentColor"
 						stroke-width="2"
@@ -66,10 +68,10 @@
 							x1="10"
 							y1="2"
 							x2="10"
-							y2="27"
+							y2="30"
 							stroke-dasharray={solarActive ? undefined : '4 4'}
 						/>
-						<path d="M5 22l5 6 5-6" stroke-linecap="round" stroke-linejoin="round" />
+						<path d="M5 25l5 6 5-6" stroke-linecap="round" stroke-linejoin="round" />
 					</svg>
 				</div>
 			</div>
@@ -78,7 +80,7 @@
 			<!-- Mittlere Reihe: Batterie | Haus | Wallbox -->
 			<div class="flex items-center justify-center gap-2 md:justify-end">
 				<div
-					class="w-full max-w-52 rounded-xl border border-slate-200/80 bg-white px-4 py-3 shadow-xs"
+					class="w-full max-w-56 rounded-xl border border-slate-200/70 bg-white px-4 py-3 shadow-xs"
 				>
 					<div class="flex items-center gap-3">
 						<div
@@ -92,8 +94,8 @@
 							</svg>
 						</div>
 						<div>
-							<p class="text-xs text-slate-500">Batteriespeicher</p>
-							<p class="text-base font-bold text-slate-900">
+							<p class="text-[11px] font-medium text-slate-500">Batteriespeicher</p>
+							<p class="text-base font-bold tracking-tight text-slate-900">
 								{summary.batteryStoredKwh.toFixed(1)} / {config.batteryCapacityKwh} kWh
 							</p>
 						</div>
@@ -111,20 +113,20 @@
 						{Math.abs(summary.batteryPowerKw).toFixed(1)} kW
 					</span>
 					<svg
-						class="mt-0.5 h-5 w-11 {batteryFlowActive ? 'text-emerald-500' : 'text-slate-300'}"
-						viewBox="0 0 44 20"
+						class="mt-0.5 h-5 w-12 {batteryFlowActive ? 'text-emerald-500' : 'text-slate-300'}"
+						viewBox="0 0 48 20"
 						fill="none"
 						stroke="currentColor"
 						stroke-width="2"
 					>
 						{#if summary.batteryMode === 'charging'}
-							<line x1="42" y1="10" x2="5" y2="10" />
+							<line x1="46" y1="10" x2="5" y2="10" />
 							<path d="M11 5l-6 5 6 5" stroke-linecap="round" stroke-linejoin="round" />
 						{:else if summary.batteryMode === 'discharging'}
-							<line x1="2" y1="10" x2="39" y2="10" />
-							<path d="M33 5l6 5-6 5" stroke-linecap="round" stroke-linejoin="round" />
+							<line x1="2" y1="10" x2="43" y2="10" />
+							<path d="M37 5l6 5-6 5" stroke-linecap="round" stroke-linejoin="round" />
 						{:else}
-							<line x1="4" y1="10" x2="40" y2="10" stroke-dasharray="4 4" />
+							<line x1="4" y1="10" x2="44" y2="10" stroke-dasharray="4 4" />
 						{/if}
 					</svg>
 				</div>
@@ -133,38 +135,38 @@
 			<!-- Zentrum: Haus-Illustration + Verbrauch -->
 			<div class="flex flex-col items-center justify-center py-2">
 				<svg
-					class="h-24 w-28 text-slate-500"
+					class="h-24 w-28"
 					viewBox="0 0 120 96"
 					fill="none"
 					aria-label="Smart Home Haus"
 				>
 					<path
-						d="M18 46L60 12L102 46"
+						d="M16 46L60 12L104 46"
 						stroke="#64748b"
 						stroke-width="3"
 						stroke-linecap="round"
 						stroke-linejoin="round"
 					/>
 					<path
-						d="M28 42V84H92V42"
+						d="M27 42V84H93V42"
 						fill="#ffffff"
 						stroke="#94a3b8"
-						stroke-width="2.5"
+						stroke-width="2.2"
 						stroke-linejoin="round"
 					/>
 					<!-- PV-Module auf dem Dach -->
-					<polygon points="60,18 44,32 60,46 76,32" fill="#1e3a5f" />
-					<path d="M52 25L68 39M68 25L52 39" stroke="#93c5fd" stroke-width="1.2" />
+					<polygon points="60,17 42,32 60,46 78,32" fill="#1e3a5f" />
+					<path d="M51 24.5L69 39.5M69 24.5L51 39.5" stroke="#93c5fd" stroke-width="1.2" />
 					<!-- Fenster & Tür -->
-					<rect x="36" y="54" width="14" height="14" rx="2" fill="#dcfce7" stroke="#86efac" />
-					<rect x="70" y="54" width="14" height="14" rx="2" fill="#dcfce7" stroke="#86efac" />
+					<rect x="35" y="54" width="14" height="14" rx="2" fill="#dcfce7" stroke="#86efac" />
+					<rect x="71" y="54" width="14" height="14" rx="2" fill="#dcfce7" stroke="#86efac" />
 					<rect x="54" y="62" width="12" height="22" rx="1.5" fill="#e2e8f0" stroke="#94a3b8" />
 				</svg>
 
 				<div
-					class="-mt-2 inline-flex items-baseline gap-1.5 rounded-xl border border-slate-200 bg-white px-4 py-1.5 shadow-xs"
+					class="-mt-2 inline-flex items-baseline gap-1.5 rounded-xl border border-slate-200/80 bg-white px-4 py-1.5 shadow-xs"
 				>
-					<span class="text-lg font-bold text-slate-900">
+					<span class="text-lg font-bold tracking-tight text-slate-900">
 						{summary.houseConsumptionKw.toFixed(1)} kW
 					</span>
 					<span class="text-xs text-slate-500">Verbrauch</span>
@@ -181,8 +183,8 @@
 						{summary.wallboxKw.toFixed(1)} kW
 					</span>
 					<svg
-						class="mt-0.5 h-5 w-11 {wallboxActive ? 'text-blue-500' : 'text-slate-300'}"
-						viewBox="0 0 44 20"
+						class="mt-0.5 h-5 w-12 {wallboxActive ? 'text-blue-500' : 'text-slate-300'}"
+						viewBox="0 0 48 20"
 						fill="none"
 						stroke="currentColor"
 						stroke-width="2"
@@ -190,16 +192,16 @@
 						<line
 							x1="2"
 							y1="10"
-							x2="39"
+							x2="43"
 							y2="10"
 							stroke-dasharray={wallboxActive ? undefined : '4 4'}
 						/>
-						<path d="M33 5l6 5-6 5" stroke-linecap="round" stroke-linejoin="round" />
+						<path d="M37 5l6 5-6 5" stroke-linecap="round" stroke-linejoin="round" />
 					</svg>
 				</div>
 
 				<div
-					class="w-full max-w-52 rounded-xl border border-slate-200/80 bg-white px-4 py-3 shadow-xs"
+					class="w-full max-w-56 rounded-xl border border-slate-200/70 bg-white px-4 py-3 shadow-xs"
 				>
 					<div class="flex items-center gap-3">
 						<div
@@ -213,13 +215,17 @@
 							</svg>
 						</div>
 						<div>
-							<p class="text-xs text-slate-500">E-Auto Ladestation</p>
-							<p class="text-base font-bold text-slate-900">
+							<p class="text-[11px] font-medium text-slate-500">E-Auto Ladestation</p>
+							<p class="text-base font-bold tracking-tight text-slate-900">
 								{wallboxActive ? `${summary.wallboxKw.toFixed(1)} kW` : 'Wallbox'}
 							</p>
 						</div>
 					</div>
-					<p class="mt-2 text-[11px] font-medium {wallboxActive ? 'text-blue-600' : 'text-slate-500'}">
+					<p
+						class="mt-2 text-[11px] font-medium {wallboxActive
+							? 'text-blue-600'
+							: 'text-slate-500'}"
+					>
 						{wallboxActive ? 'Lädt aktiv · Fahrzeug verbunden' : 'Bereit · nicht verbunden'}
 					</p>
 				</div>
@@ -258,20 +264,24 @@
 				</div>
 
 				<div
-					class="flex w-full max-w-52 items-center gap-3 rounded-xl border border-slate-200/80 bg-white px-4 py-3 shadow-xs"
+					class="flex w-full max-w-52 items-center gap-3 rounded-xl border border-slate-200/70 bg-white px-4 py-3 shadow-xs"
 				>
 					<div
 						class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-600"
 						aria-hidden="true"
 					>
 						<svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
-							<path d="M12 3L7 21M12 3l5 18M6 10h12M7.5 15h9" stroke-linecap="round" stroke-linejoin="round" />
+							<path
+								d="M12 3L7 21M12 3l5 18M6 10h12M7.5 15h9"
+								stroke-linecap="round"
+								stroke-linejoin="round"
+							/>
 						</svg>
 					</div>
 					<div>
-						<p class="text-xs text-slate-500">Stromnetz</p>
+						<p class="text-[11px] font-medium text-slate-500">Stromnetz</p>
 						<p
-							class="text-base font-bold {summary.gridMode === 'feed_in'
+							class="text-base font-bold tracking-tight {summary.gridMode === 'feed_in'
 								? 'text-emerald-700'
 								: summary.gridMode === 'grid_import'
 									? 'text-rose-700'
@@ -289,7 +299,7 @@
 	<div
 		class="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-3.5 text-xs text-slate-500"
 	>
-		<div class="flex flex-wrap items-center gap-4">
+		<div class="flex flex-wrap items-center gap-5">
 			<span class="inline-flex items-center gap-1.5">
 				<span class="h-2 w-2 rounded-full bg-amber-500"></span>
 				Solar
@@ -308,9 +318,10 @@
 			</span>
 		</div>
 		<span>
-			Inkl. {config.baseLoadKw.toFixed(1)} kW Grundlast · Gesamt: {summary.totalConsumptionKw.toFixed(
-				1
-			)} kW
+			Inkl. {config.baseLoadKw.toFixed(1)} kW Grundlast
+			{#if summary.consumersKw > 0}
+				· Gesamt: {summary.totalConsumptionKw.toFixed(1)} kW
+			{/if}
 		</span>
 	</div>
 </section>

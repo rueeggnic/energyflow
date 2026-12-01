@@ -164,7 +164,17 @@ Eigenheimbesitzende und Interessierte an Photovoltaik-, Batteriespeicher- und E-
 
 ## 4. Erweiterungen [Optional]
 
-_[Falls in Schritt 6 oder nach der Evaluation Erweiterungen über den Mindestumfang hinaus umgesetzt werden, werden sie hier exakt nach dem vorgegebenen Schema (4.1.1 ff. / 4.2.1 ff.) mit Nachweisen und Code-Referenzen dokumentiert.]_
+### 4.1 Software-Erweiterungen
+
+#### 4.1.1 Live-Wetterdaten über Open-Meteo API
+- **Beschreibung & Nutzen:** Das Smart Energy Cockpit ruft reale, aktuelle Wetterdaten (Temperatur, Wetterzustand nach WMO-Code, Bewölkungsgrad und aktuelles Wetter-Icon) für den gewählten Standort (Standard: Zürich, Schweiz; dynamisch per Geocoding auch für andere Standorte aus gespeicherten Szenarien) über die kostenlose Open-Meteo API ab. Dadurch wirkt das Dashboard realitätsnah und schafft die technische Grundlage für ein späteres wetterbasiertes PV-Leistungsmodell.
+- **Abgrenzung zum Mindestumfang:** Der verbindliche Mindestumfang erfordert lediglich statische Demo-Wetterwerte. Die serverseitige Anbindung einer externen REST-API inkl. Geocoding, 10-Minuten-Cache, Timeout-Absicherung, manuellem Refresh-Endpunkt (`/api/weather`) sowie automatischem Offline-Fallback geht darüber hinaus. Die PV-Leistungsberechnung selbst bleibt bewusst unverändert.
+- **Umsetzung:**
+  - Serverseitiger Weather-Service in [`src/lib/server/weather.ts`](./src/lib/server/weather.ts) (`getCurrentWeather`, `resolveCoordinates`, `mapWmoWeatherCode`, Caching & Fallback).
+  - API-Endpunkt [`src/routes/api/weather/+server.ts`](./src/routes/api/weather/+server.ts) für manuelle Aktualisierung aus der UI.
+  - Einbindung in die Server-Loads von [`/`](./src/routes/+page.server.ts), [`/szenarien/neu`](./src/routes/szenarien/neu/+page.server.ts) und [`/szenarien/[id]/bearbeiten`](./src/routes/szenarien/%5Bid%5D/bearbeiten/+page.server.ts) sowie Darstellung mit dynamischen Wetter-Icons und `Live-Wetter`/`Fallback`-Badge in [`src/lib/components/WeatherCard.svelte`](./src/lib/components/WeatherCard.svelte).
+- **Nachweise:** Relevante Codestellen siehe oben ([`weather.ts`](./src/lib/server/weather.ts), [`+server.ts`](./src/routes/api/weather/+server.ts), [`WeatherCard.svelte`](./src/lib/components/WeatherCard.svelte)); Live-Verifikation über `/api/weather` auf https://energyflowdashboard.netlify.app/api/weather. _(Screenshot der Live-Wetterkarte nach Deploy ergänzen.)_
+- **Bezug zur Evaluation:** Nein.
 
 ---
 
@@ -213,5 +223,6 @@ In diesem Projekt wurde KI gezielt als Coding-Assistent im Rahmen eines struktur
   - **Tailwind CSS (`tailwindcss`, `@tailwindcss/vite`):** MIT-Lizenz – https://tailwindcss.com/
   - **MongoDB Node.js Driver (`mongodb`):** Apache-2.0-Lizenz – https://www.mongodb.com/docs/drivers/node/
   - **Vite (`vite`):** MIT-Lizenz – https://vite.dev/
+  - **Open-Meteo Weather & Geocoding API:** CC-BY 4.0 (nicht-kommerzielle Nutzung) – https://open-meteo.com/
   - **Icons & Haus-Illustration:** Eigene minimale Inline-SVGs im Projektcode (keine externen Icon-Pakete oder fremden Bilddateien ausser der eigenen Referenz `Bildvorlage.png`).
   - **Dokumentationsvorlage:** [VORLAGE_README.md](./VORLAGE_README.md) (Modul Prototyping, ZHAW).

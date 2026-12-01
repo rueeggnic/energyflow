@@ -14,6 +14,7 @@
 		mode="edit"
 		action="?/update"
 		initialScenario={data.scenario}
+		weather={data.weather}
 		feedback={form}
 	/>
 {/key}

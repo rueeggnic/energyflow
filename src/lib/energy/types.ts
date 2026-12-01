@@ -17,10 +17,25 @@ export interface ConsumerState {
 	evCharging: boolean;
 }
 
+export type WeatherIconType =
+	| 'sun'
+	| 'partly-cloudy'
+	| 'cloud'
+	| 'fog'
+	| 'rain'
+	| 'snow'
+	| 'storm';
+
 export interface WeatherProfile {
 	location: string;
 	conditionLabel: string;
 	temperatureC: number;
+	icon: WeatherIconType;
+	weatherCode?: number;
+	cloudCoverPercent?: number;
+	isDay?: boolean;
+	source: 'live' | 'fallback';
+	fetchedAt: string;
 	/**
 	 * Prototyp-Vereinfachung: statischer Ertragsfaktor (0..1) für aktuelle Wetterlage.
 	 * Langfristig durch ein physikalisches Wetter-/Einstrahlungsmodell (z. B. Globalstrahlung,
@@ -91,6 +106,12 @@ export const DEFAULT_WEATHER_PROFILE: WeatherProfile = {
 	location: 'Zürich, Schweiz',
 	conditionLabel: 'Bewölkt',
 	temperatureC: 17,
+	icon: 'cloud',
+	weatherCode: 3,
+	cloudCoverPercent: 78,
+	isDay: true,
+	source: 'fallback',
+	fetchedAt: '',
 	solarYieldFactor: 0.22
 };
 

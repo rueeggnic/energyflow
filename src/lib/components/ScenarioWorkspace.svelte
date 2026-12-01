@@ -12,7 +12,8 @@
 		type ConsumerKey,
 		type EnergyScenario,
 		type EnergySystemConfig,
-		type ScenarioStatus
+		type ScenarioStatus,
+		type WeatherProfile
 	} from '#lib/energy/types.ts';
 
 	interface ActionFeedback {
@@ -26,10 +27,17 @@
 		mode: 'cockpit' | 'create' | 'edit';
 		action: string;
 		initialScenario?: EnergyScenario | null;
+		weather?: WeatherProfile;
 		feedback?: ActionFeedback | null;
 	}
 
-	let { mode, action, initialScenario = null, feedback = null }: Props = $props();
+	let {
+		mode,
+		action,
+		initialScenario = null,
+		weather = DEFAULT_WEATHER_PROFILE,
+		feedback = null
+	}: Props = $props();
 
 	function cloneConfig(source?: EnergySystemConfig): EnergySystemConfig {
 		const base = source ?? createDefaultConfig();
@@ -47,13 +55,43 @@
 	// svelte-ignore state_referenced_locally
 	let name = $state(initialScenario?.name ?? '');
 	// svelte-ignore state_referenced_locally
-	let location = $state(initialScenario?.location ?? DEFAULT_WEATHER_PROFILE.location);
+	let location = $state(initialScenario?.location ?? weather.location);
 	// svelte-ignore state_referenced_locally
 	let description = $state(initialScenario?.description ?? '');
 	// svelte-ignore state_referenced_locally
 	let status = $state<ScenarioStatus>(initialScenario?.status ?? 'gespeichert');
 
-	let summary = $derived(calculateEnergyFlow(config));
+	// svelte-ignore state_referenced_locally
+	let currentWeather = $state<WeatherProfile>(weather);
+	let refreshingWeather = $state(false);
+
+	let summary = $derived(calculateEnergyFlow(config, currentWeather));
+
+	let liveTimeLabel = $derived.by(() => {
+		const timestamp = currentWeather.fetchedAt ? new Date(currentWeather.fetchedAt) : new Date();
+		const formatted = new Intl.DateTimeFormat('de-CH', {
+			hour: '2-digit',
+			minute: '2-digit',
+			timeZone: 'Europe/Zurich'
+		}).format(timestamp);
+		return `Heute, ${formatted} Uhr`;
+	});
+
+	async function refreshWeather() {
+		refreshingWeather = true;
+		try {
+			const query = new URLSearchParams({
+				location: location.trim() || DEFAULT_WEATHER_PROFILE.location,
+				refresh: '1'
+			});
+			const res = await fetch(`/api/weather?${query.toString()}`);
+			if (res.ok) {
+				currentWeather = (await res.json()) as WeatherProfile;
+			}
+		} finally {
+			refreshingWeather = false;
+		}
+	}
 
 	function toggleConsumer(key: ConsumerKey) {
 		config.consumers[key] = !config.consumers[key];
@@ -62,7 +100,7 @@
 	function handleReset() {
 		config = createDefaultConfig();
 		if (mode === 'cockpit') {
-			location = DEFAULT_WEATHER_PROFILE.location;
+			location = currentWeather.location;
 		}
 	}
 
@@ -98,7 +136,7 @@
 				<span class="h-2 w-2 rounded-full bg-emerald-500"></span>
 				LIVE
 			</span>
-			<span class="text-slate-500">Heute, 14:30 Uhr</span>
+			<span class="text-slate-500">{liveTimeLabel}</span>
 		</div>
 	</div>
 
@@ -129,7 +167,13 @@
 		<aside class="space-y-4 lg:col-span-4 xl:col-span-3">
 			<h2 class="text-sm font-bold text-slate-800">Anlage &amp; Wetter</h2>
 
-			<WeatherCard {location} solarKw={summary.solarKw} />
+			<WeatherCard
+				weather={currentWeather}
+				{location}
+				solarKw={summary.solarKw}
+				refreshing={refreshingWeather}
+				onRefresh={refreshWeather}
+			/>
 
 			<SystemSliders
 				bind:pvKwp={config.pvKwp}

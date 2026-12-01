@@ -3,9 +3,12 @@ import type { Actions, PageServerLoad } from './$types';
 import { parseAndValidateScenarioForm } from '#lib/energy/validation.ts';
 import { DatabaseConfigurationError, isDatabaseConfigured } from '#lib/server/db.ts';
 import { createScenario } from '#lib/server/scenarios.ts';
+import { getCurrentWeather } from '#lib/server/weather.ts';
 
 export const load: PageServerLoad = async () => {
+	const weather = await getCurrentWeather();
 	return {
+		weather,
 		dbConfigured: isDatabaseConfigured()
 	};
 };
