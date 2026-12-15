@@ -158,6 +158,7 @@
 		<input type="hidden" name="batteryCapacityKwh" value={config.batteryCapacityKwh} />
 		<input type="hidden" name="batterySocPercent" value={config.batterySocPercent} />
 		<input type="hidden" name="baseLoadKw" value={config.baseLoadKw} />
+		<input type="hidden" name="evChargingKw" value={config.evChargingKw} />
 		<input type="hidden" name="consumer_light" value={String(config.consumers.light)} />
 		<input type="hidden" name="consumer_cooking" value={String(config.consumers.cooking)} />
 		<input

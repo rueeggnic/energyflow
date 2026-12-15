@@ -37,7 +37,8 @@ export function validateScenarioInput(input: ScenarioInput): ValidationResult {
 	const location = input.location.trim();
 	const description = input.description.trim();
 	const status = input.status;
-	const { pvKwp, batteryCapacityKwh, batterySocPercent, baseLoadKw, consumers } = input.config;
+	const { pvKwp, batteryCapacityKwh, batterySocPercent, baseLoadKw, evChargingKw, consumers } =
+		input.config;
 
 	if (name.length < 2) {
 		errors.name = 'Bitte gib einen Szenario-Namen mit mindestens 2 Zeichen ein.';
@@ -93,9 +94,26 @@ export function validateScenarioInput(input: ScenarioInput): ValidationResult {
 		errors.baseLoadKw = `Grundverbrauch muss zwischen ${CONFIG_LIMITS.baseLoadKw.min} und ${CONFIG_LIMITS.baseLoadKw.max} kW liegen.`;
 	}
 
+	const rawEvKw =
+		typeof evChargingKw === 'number'
+			? evChargingKw
+			: consumers.evCharging
+				? CONFIG_LIMITS.evChargingKw.max
+				: 0;
+	if (
+		!Number.isFinite(rawEvKw) ||
+		rawEvKw < CONFIG_LIMITS.evChargingKw.min ||
+		rawEvKw > CONFIG_LIMITS.evChargingKw.max
+	) {
+		errors.evChargingKw = `E-Auto-Ladeleistung muss zwischen ${CONFIG_LIMITS.evChargingKw.min} und ${CONFIG_LIMITS.evChargingKw.max} kW liegen.`;
+	}
+
 	if (Object.keys(errors).length > 0) {
 		return { valid: false, errors };
 	}
+
+	const normalizedEvKw = Math.round(rawEvKw);
+	const evActive = Boolean(consumers.evCharging) && normalizedEvKw > 0;
 
 	return {
 		valid: true,
@@ -110,11 +128,12 @@ export function validateScenarioInput(input: ScenarioInput): ValidationResult {
 				batteryCapacityKwh,
 				batterySocPercent,
 				baseLoadKw,
+				evChargingKw: evActive ? normalizedEvKw : 0,
 				consumers: {
 					light: Boolean(consumers.light),
 					cooking: Boolean(consumers.cooking),
 					washingMachine: Boolean(consumers.washingMachine),
-					evCharging: Boolean(consumers.evCharging)
+					evCharging: evActive
 				}
 			}
 		}
@@ -122,6 +141,7 @@ export function validateScenarioInput(input: ScenarioInput): ValidationResult {
 }
 
 export function parseAndValidateScenarioForm(formData: FormData): ValidationResult {
+	const evActive = parseBool(formData.get('consumer_evCharging'));
 	return validateScenarioInput({
 		name: String(formData.get('name') ?? ''),
 		location: String(formData.get('location') ?? DEFAULT_WEATHER_PROFILE.location),
@@ -129,14 +149,18 @@ export function parseAndValidateScenarioForm(formData: FormData): ValidationResu
 		status: String(formData.get('status') ?? 'gespeichert').trim() as ScenarioStatus,
 		config: {
 			pvKwp: parseNumber(formData.get('pvKwp'), 10),
-			batteryCapacityKwh: parseNumber(formData.get('batteryCapacityKwh'), 12),
+			batteryCapacityKwh: parseNumber(formData.get('batteryCapacityKwh'), 0),
 			batterySocPercent: parseNumber(formData.get('batterySocPercent'), 64),
 			baseLoadKw: parseNumber(formData.get('baseLoadKw'), 1.2),
+			evChargingKw: parseNumber(
+				formData.get('evChargingKw'),
+				evActive ? CONFIG_LIMITS.evChargingKw.max : 0
+			),
 			consumers: {
 				light: parseBool(formData.get('consumer_light')),
 				cooking: parseBool(formData.get('consumer_cooking')),
 				washingMachine: parseBool(formData.get('consumer_washingMachine')),
-				evCharging: parseBool(formData.get('consumer_evCharging'))
+				evCharging: evActive
 			}
 		}
 	});

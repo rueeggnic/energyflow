@@ -1,4 +1,5 @@
 import {
+	CONFIG_LIMITS,
 	CONSUMER_CATALOG,
 	DEFAULT_WEATHER_PROFILE,
 	MAX_BATTERY_POWER_KW,
@@ -9,15 +10,46 @@ import {
 	type WeatherProfile
 } from '#lib/energy/types.ts';
 
+const STC_IRRADIANCE_WM2 = 1000;
+const PV_SYSTEM_PERFORMANCE_RATIO = 0.85;
+
 function round1(value: number): number {
 	const rounded = Math.round(value * 10) / 10;
 	return Object.is(rounded, -0) ? 0 : rounded;
 }
 
 /**
+ * Berechnet den PV-Ertragsfaktor (0..1) aus der aktuellen Globalstrahlung (shortwave_radiation in W/m²),
+ * der Tageszeit (isDay) und der Bewölkung (Fallback, falls Strahlungswert fehlt).
+ * Nachts (isDay === false) oder bei 0 W/m² Globalstrahlung ist der Faktor zwingend 0.
+ */
+export function calculateSolarYieldFactor(params: {
+	solarRadiationWm2?: number;
+	cloudCoverPercent?: number;
+	isDay?: boolean;
+}): number {
+	if (params.isDay === false) {
+		return 0;
+	}
+
+	if (typeof params.solarRadiationWm2 === 'number' && Number.isFinite(params.solarRadiationWm2)) {
+		if (params.solarRadiationWm2 <= 0) {
+			return 0;
+		}
+		const factor = (params.solarRadiationWm2 / STC_IRRADIANCE_WM2) * PV_SYSTEM_PERFORMANCE_RATIO;
+		return Math.min(1, Math.max(0, Math.round(factor * 1000) / 1000));
+	}
+
+	const cloudCover =
+		typeof params.cloudCoverPercent === 'number' && Number.isFinite(params.cloudCoverPercent)
+			? Math.min(100, Math.max(0, params.cloudCoverPercent))
+			: 50;
+	const fallbackFactor = 0.85 - 0.7 * (cloudCover / 100);
+	return Math.min(1, Math.max(0, Math.round(fallbackFactor * 1000) / 1000));
+}
+
+/**
  * Berechnet die aktuelle PV-Leistung anhand der installierten Anlagengrösse und des Wetterprofils.
- * Hinweis: Aktuell vereinfachtes Faktor-Modell für den Prototyp; als Erweiterungspunkt für ein
- * wetterbasiertes Einstrahlungsmodell (z. B. W/m², Bewölkung, Sonnenstand) gekapselt.
  */
 export function estimateSolarOutputKw(
 	pvKwp: number,
@@ -40,7 +72,15 @@ export function calculateEnergyFlow(
 	for (const consumer of CONSUMER_CATALOG) {
 		if (!config.consumers[consumer.key]) continue;
 		if (consumer.isWallbox) {
-			wallboxKw += consumer.powerKw;
+			const rawEvKw =
+				typeof config.evChargingKw === 'number' && Number.isFinite(config.evChargingKw)
+					? config.evChargingKw
+					: consumer.powerKw;
+			const clampedEvKw = Math.min(
+				CONFIG_LIMITS.evChargingKw.max,
+				Math.max(CONFIG_LIMITS.evChargingKw.min, Math.round(rawEvKw))
+			);
+			wallboxKw += clampedEvKw;
 		} else {
 			householdConsumersKw += consumer.powerKw;
 		}

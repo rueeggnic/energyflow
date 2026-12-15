@@ -28,13 +28,23 @@ async function getScenariosCollection(): Promise<Collection<ScenarioDocument>> {
 }
 
 function toEnergyScenario(doc: WithId<ScenarioDocument>): EnergyScenario {
+	const evChargingKw =
+		typeof doc.config.evChargingKw === 'number' && Number.isFinite(doc.config.evChargingKw)
+			? doc.config.evChargingKw
+			: doc.config.consumers?.evCharging
+				? 11
+				: 0;
+
 	return {
 		id: doc._id.toHexString(),
 		name: doc.name,
 		location: doc.location,
 		description: doc.description ?? '',
 		status: doc.status,
-		config: doc.config,
+		config: {
+			...doc.config,
+			evChargingKw
+		},
 		summary: doc.summary,
 		createdAt: doc.createdAt.toISOString(),
 		updatedAt: doc.updatedAt.toISOString()

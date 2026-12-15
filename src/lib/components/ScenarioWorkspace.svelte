@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { onMount } from 'svelte';
 	import ConsumerToggleCard from '#lib/components/ConsumerToggleCard.svelte';
 	import EnergyFlowDiagram from '#lib/components/EnergyFlowDiagram.svelte';
 	import ScenarioSavePanel from '#lib/components/ScenarioSavePanel.svelte';
@@ -6,15 +7,20 @@
 	import WeatherCard from '#lib/components/WeatherCard.svelte';
 	import { calculateEnergyFlow } from '#lib/energy/calculator.ts';
 	import {
+		CONFIG_LIMITS,
 		CONSUMER_CATALOG,
 		createDefaultConfig,
+		DEFAULT_LOCATION,
 		DEFAULT_WEATHER_PROFILE,
 		type ConsumerKey,
 		type EnergyScenario,
 		type EnergySystemConfig,
+		type LocationSelection,
 		type ScenarioStatus,
 		type WeatherProfile
 	} from '#lib/energy/types.ts';
+
+	const LOCATION_STORAGE_KEY = 'entraik_selected_location';
 
 	interface ActionFeedback {
 		success?: boolean;
@@ -41,17 +47,28 @@
 
 	function cloneConfig(source?: EnergySystemConfig): EnergySystemConfig {
 		const base = source ?? createDefaultConfig();
+		const evChargingKw =
+			typeof base.evChargingKw === 'number' && Number.isFinite(base.evChargingKw)
+				? base.evChargingKw
+				: base.consumers.evCharging
+					? CONFIG_LIMITS.evChargingKw.max
+					: 0;
 		return {
 			pvKwp: base.pvKwp,
 			batteryCapacityKwh: base.batteryCapacityKwh,
 			batterySocPercent: base.batterySocPercent,
 			baseLoadKw: base.baseLoadKw,
+			evChargingKw: base.consumers.evCharging ? evChargingKw : 0,
 			consumers: { ...base.consumers }
 		};
 	}
 
 	// svelte-ignore state_referenced_locally
 	let config = $state<EnergySystemConfig>(cloneConfig(initialScenario?.config));
+	// svelte-ignore state_referenced_locally
+	let lastNonZeroEvKw = $state(
+		config.evChargingKw > 0 ? config.evChargingKw : CONFIG_LIMITS.evChargingKw.max
+	);
 	// svelte-ignore state_referenced_locally
 	let name = $state(initialScenario?.name ?? '');
 	// svelte-ignore state_referenced_locally
@@ -63,6 +80,12 @@
 
 	// svelte-ignore state_referenced_locally
 	let currentWeather = $state<WeatherProfile>(weather);
+	// svelte-ignore state_referenced_locally
+	let selectedLocation = $state<LocationSelection>({
+		label: initialScenario?.location ?? weather.location ?? DEFAULT_LOCATION.label,
+		latitude: weather.latitude ?? DEFAULT_LOCATION.latitude,
+		longitude: weather.longitude ?? DEFAULT_LOCATION.longitude
+	});
 	let refreshingWeather = $state(false);
 
 	let summary = $derived(calculateEnergyFlow(config, currentWeather));
@@ -77,28 +100,137 @@
 		return `Heute, ${formatted} Uhr`;
 	});
 
-	async function refreshWeather() {
+	function loadStoredLocation(): LocationSelection | null {
+		try {
+			const raw = window.localStorage.getItem(LOCATION_STORAGE_KEY);
+			if (!raw) return null;
+			const parsed = JSON.parse(raw) as Partial<LocationSelection>;
+			if (
+				typeof parsed.label === 'string' &&
+				parsed.label.trim().length > 0 &&
+				typeof parsed.latitude === 'number' &&
+				typeof parsed.longitude === 'number' &&
+				Number.isFinite(parsed.latitude) &&
+				Number.isFinite(parsed.longitude)
+			) {
+				return {
+					label: parsed.label.trim(),
+					latitude: parsed.latitude,
+					longitude: parsed.longitude
+				};
+			}
+		} catch {
+			// Ignorieren, falls localStorage nicht verfügbar oder ungültig ist
+		}
+		return null;
+	}
+
+	function saveStoredLocation(target: LocationSelection) {
+		try {
+			window.localStorage.setItem(
+				LOCATION_STORAGE_KEY,
+				JSON.stringify({
+					label: target.label,
+					latitude: target.latitude,
+					longitude: target.longitude
+				})
+			);
+		} catch {
+			// Ignorieren, falls localStorage blockiert ist
+		}
+	}
+
+	async function fetchWeatherForLocation(
+		target: LocationSelection,
+		forceRefresh = false
+	): Promise<boolean> {
 		refreshingWeather = true;
 		try {
 			const query = new URLSearchParams({
-				location: location.trim() || DEFAULT_WEATHER_PROFILE.location,
-				refresh: '1'
+				lat: String(target.latitude),
+				lon: String(target.longitude),
+				label: target.label
 			});
-			const res = await fetch(`/api/weather?${query.toString()}`);
-			if (res.ok) {
-				currentWeather = (await res.json()) as WeatherProfile;
+			if (forceRefresh) {
+				query.set('refresh', '1');
 			}
+			const res = await fetch(`/api/weather?${query.toString()}`);
+			if (!res.ok) return false;
+
+			const nextWeather = (await res.json()) as WeatherProfile;
+			currentWeather = nextWeather;
+			selectedLocation = {
+				label: nextWeather.location,
+				latitude: nextWeather.latitude ?? target.latitude,
+				longitude: nextWeather.longitude ?? target.longitude
+			};
+			location = nextWeather.location;
+			return true;
+		} catch {
+			return false;
 		} finally {
 			refreshingWeather = false;
 		}
 	}
 
+	async function refreshWeather() {
+		await fetchWeatherForLocation(selectedLocation, true);
+	}
+
+	async function handleLocationSelect(next: LocationSelection): Promise<boolean> {
+		const ok = await fetchWeatherForLocation(next, true);
+		if (ok) {
+			saveStoredLocation(selectedLocation);
+		}
+		return ok;
+	}
+
+	onMount(() => {
+		if (initialScenario) return;
+		const stored = loadStoredLocation();
+		if (!stored) return;
+
+		const isSameCoords =
+			Math.abs(stored.latitude - selectedLocation.latitude) < 0.001 &&
+			Math.abs(stored.longitude - selectedLocation.longitude) < 0.001 &&
+			stored.label === selectedLocation.label;
+
+		if (!isSameCoords) {
+			void fetchWeatherForLocation(stored, false);
+		}
+	});
+
 	function toggleConsumer(key: ConsumerKey) {
+		if (key === 'evCharging') {
+			if (config.consumers.evCharging && config.evChargingKw > 0) {
+				lastNonZeroEvKw = config.evChargingKw;
+				config.consumers.evCharging = false;
+				config.evChargingKw = 0;
+			} else {
+				const nextKw = lastNonZeroEvKw > 0 ? lastNonZeroEvKw : CONFIG_LIMITS.evChargingKw.max;
+				config.consumers.evCharging = true;
+				config.evChargingKw = nextKw;
+			}
+			return;
+		}
 		config.consumers[key] = !config.consumers[key];
+	}
+
+	function handleEvChargingKwChange(nextKw: number) {
+		const clamped = Math.min(
+			CONFIG_LIMITS.evChargingKw.max,
+			Math.max(CONFIG_LIMITS.evChargingKw.min, Math.round(nextKw))
+		);
+		config.evChargingKw = clamped;
+		config.consumers.evCharging = clamped > 0;
+		if (clamped > 0) {
+			lastNonZeroEvKw = clamped;
+		}
 	}
 
 	function handleReset() {
 		config = createDefaultConfig();
+		lastNonZeroEvKw = CONFIG_LIMITS.evChargingKw.max;
 		if (mode === 'cockpit') {
 			location = currentWeather.location;
 		}
@@ -173,6 +305,7 @@
 				solarKw={summary.solarKw}
 				refreshing={refreshingWeather}
 				onRefresh={refreshWeather}
+				onSelectLocation={handleLocationSelect}
 			/>
 
 			<SystemSliders
@@ -201,6 +334,11 @@
 							{consumer}
 							active={config.consumers[consumer.key]}
 							onToggle={() => toggleConsumer(consumer.key)}
+							sliderValue={consumer.isWallbox ? config.evChargingKw : undefined}
+							sliderMin={consumer.isWallbox ? CONFIG_LIMITS.evChargingKw.min : undefined}
+							sliderMax={consumer.isWallbox ? CONFIG_LIMITS.evChargingKw.max : undefined}
+							sliderStep={consumer.isWallbox ? CONFIG_LIMITS.evChargingKw.step : undefined}
+							onSliderChange={consumer.isWallbox ? handleEvChargingKwChange : undefined}
 						/>
 					{/each}
 				</div>

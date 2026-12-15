@@ -19,6 +19,7 @@ export interface ConsumerState {
 
 export type WeatherIconType =
 	| 'sun'
+	| 'moon'
 	| 'partly-cloudy'
 	| 'cloud'
 	| 'fog'
@@ -26,20 +27,37 @@ export type WeatherIconType =
 	| 'snow'
 	| 'storm';
 
+export interface LocationSelection {
+	label: string;
+	latitude: number;
+	longitude: number;
+}
+
+export interface GeocodingSuggestion extends LocationSelection {
+	id: number;
+	name: string;
+	country?: string;
+	admin1?: string;
+	postcodes?: string[];
+}
+
 export interface WeatherProfile {
 	location: string;
+	latitude?: number;
+	longitude?: number;
 	conditionLabel: string;
 	temperatureC: number;
 	icon: WeatherIconType;
 	weatherCode?: number;
 	cloudCoverPercent?: number;
+	/** Aktuelle Globalstrahlung (shortwave_radiation) in W/m² */
+	solarRadiationWm2?: number;
 	isDay?: boolean;
 	source: 'live' | 'fallback';
 	fetchedAt: string;
 	/**
-	 * Prototyp-Vereinfachung: statischer Ertragsfaktor (0..1) für aktuelle Wetterlage.
-	 * Langfristig durch ein physikalisches Wetter-/Einstrahlungsmodell (z. B. Globalstrahlung,
-	 * Bewölkungsgrad, Sonnenstand, Modulwirkungsgrad) zu ersetzen.
+	 * Berechneter PV-Ertragsfaktor (0..1) auf Basis von Globalstrahlung (shortwave_radiation),
+	 * Tageszeit (isDay) und Bewölkung.
 	 */
 	solarYieldFactor: number;
 }
@@ -49,6 +67,7 @@ export interface EnergySystemConfig {
 	batteryCapacityKwh: number;
 	batterySocPercent: number;
 	baseLoadKw: number;
+	evChargingKw: number;
 	consumers: ConsumerState;
 }
 
@@ -97,18 +116,28 @@ export const CONFIG_LIMITS = {
 	pvKwp: { min: 0, max: 20, step: 0.5 },
 	batteryCapacityKwh: { min: 0, max: 20, step: 1 },
 	batterySocPercent: { min: 0, max: 100, step: 1 },
-	baseLoadKw: { min: 0, max: 5, step: 0.1 }
+	baseLoadKw: { min: 0, max: 5, step: 0.1 },
+	evChargingKw: { min: 0, max: 11, step: 1 }
 } as const;
 
 export const MAX_BATTERY_POWER_KW = 5.0;
 
+export const DEFAULT_LOCATION: LocationSelection = {
+	label: 'Zürich, Schweiz',
+	latitude: 47.3769,
+	longitude: 8.5417
+};
+
 export const DEFAULT_WEATHER_PROFILE: WeatherProfile = {
-	location: 'Zürich, Schweiz',
+	location: DEFAULT_LOCATION.label,
+	latitude: DEFAULT_LOCATION.latitude,
+	longitude: DEFAULT_LOCATION.longitude,
 	conditionLabel: 'Bewölkt',
 	temperatureC: 17,
 	icon: 'cloud',
 	weatherCode: 3,
 	cloudCoverPercent: 78,
+	solarRadiationWm2: 260,
 	isDay: true,
 	source: 'fallback',
 	fetchedAt: '',
@@ -124,9 +153,10 @@ export const SCENARIO_STATUS_LABELS: Record<ScenarioStatus, string> = {
 export function createDefaultConfig(): EnergySystemConfig {
 	return {
 		pvKwp: 10,
-		batteryCapacityKwh: 12,
+		batteryCapacityKwh: 0,
 		batterySocPercent: 64,
 		baseLoadKw: 1.2,
+		evChargingKw: 0,
 		consumers: {
 			light: false,
 			cooking: false,

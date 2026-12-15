@@ -60,7 +60,7 @@ Eigenheimbesitzende und Interessierte an Photovoltaik-, Batteriespeicher- und E-
 - **Abgrenzung [Optional]:**
   - Keine reale Hardware-/Wechselrichter-Anbindung (reiner Simulationsmodus).
   - Keine Benutzerauthentifizierung im Mindestumfang.
-  - Die PV-Leistungsberechnung nutzt im Prototyp aktuell einen statischen Wetterfaktor (`0.22` für «Bewölkt · 17°C»); ein physikalisches, wetterbasiertes Einstrahlungsmodell ist architektonisch gekapselt vorgesehen, aber explizit als zukünftiger Ausbauschritt abgegrenzt.
+  - Die Live-PV-Leistungsberechnung berücksichtigt die aktuelle Globalstrahlung (`shortwave_radiation`) und Tageszeit (`is_day`) über Open-Meteo mit vereinfachter System-Performance-Ratio (`0.85`); detaillierte Anlagenparameter wie Dachneigung, Ausrichtung, Verschattung oder Modultemperatur sind bewusst abgegrenzt (bei API-Ausfall greift ein statischer Fallback-Faktor `0.22`).
 
 ---
 
@@ -117,10 +117,12 @@ Eigenheimbesitzende und Interessierte an Photovoltaik-, Batteriespeicher- und E-
     - [`/szenarien/neu`](./src/routes/szenarien/neu/+page.svelte) + [`+page.server.ts`](./src/routes/szenarien/neu/+page.server.ts) (Erfassen, `?/create`)
     - [`/szenarien/[id]/bearbeiten`](./src/routes/szenarien/%5Bid%5D/bearbeiten/+page.svelte) + [`+page.server.ts`](./src/routes/szenarien/%5Bid%5D/bearbeiten/+page.server.ts) (Bearbeiten, `?/update`)
     - [`/api/health`](./src/routes/api/health/+server.ts) (JSON-Health-Check für MongoDB)
+    - [`/api/weather`](./src/routes/api/weather/+server.ts) (Live-Wetter- & Globalstrahlungs-Endpunkt nach Koordinaten oder Ortsname)
+    - [`/api/geocoding`](./src/routes/api/geocoding/+server.ts) (Standort- & PLZ-Suche für Autocomplete via Open-Meteo Geocoding)
   - **Wiederverwendbare Komponenten (`src/lib/components/`):** `AppHeader.svelte`, `WeatherCard.svelte`, `SystemSliders.svelte`, `EnergyFlowDiagram.svelte`, `ConsumerToggleCard.svelte`, `ScenarioSavePanel.svelte`, `ScenarioWorkspace.svelte`, `ScenarioCard.svelte`, `FeedbackBanner.svelte`, `ToastNotification.svelte`.
-  - **Domänenlogik (`src/lib/energy/`):** `types.ts`, `calculator.ts` (isomorphe Energiefluss-Berechnung), `validation.ts` (Client-/Server-Validierung & Plausibilitätshinweise).
+  - **Domänenlogik (`src/lib/energy/`):** `types.ts`, `calculator.ts` (isomorphe Energiefluss- & strahlungsbasierte PV-Berechnung), `validation.ts` (Client-/Server-Validierung & Plausibilitätshinweise).
 - **Daten & Schnittstellen:**
-  - Server-only MongoDB-Client mit Connection-Caching in [`src/lib/server/db.ts`](./src/lib/server/db.ts) und CRUD-Repository in [`src/lib/server/scenarios.ts`](./src/lib/server/scenarios.ts).
+  - Server-only MongoDB-Client mit Connection-Caching in [`src/lib/server/db.ts`](./src/lib/server/db.ts), CRUD-Repository in [`src/lib/server/scenarios.ts`](./src/lib/server/scenarios.ts) sowie Open-Meteo Wetter-/Geocoding-Service in [`src/lib/server/weather.ts`](./src/lib/server/weather.ts).
   - Typsichere Umgebungsvariablen gemäss SvelteKit-3-Standard in [`src/env.ts`](./src/env.ts) (`defineEnvVars` -> `$app/env/private`).
   - Bei jedem Speichern/Aktualisieren berechnet der Server `summary` über `calculateEnergyFlow()` neu (Single Source of Truth).
 - **Lokales Setup & Entwicklung:**
@@ -143,7 +145,7 @@ Eigenheimbesitzende und Interessierte an Photovoltaik-, Batteriespeicher- und E-
   - Live-URL siehe «Aktuelle App» in der [Projektübersicht](#projektübersicht--zugänge) (https://energyflowdashboard.netlify.app/).
   - Auf Netlify sind die Environment Variables `MONGODB_URI` und `MONGODB_DB_NAME` (z. B. `entraik_energyflow`) hinterlegt; in MongoDB Atlas ist der Netzwerkzugriff für Netlify Functions freigegeben. Der Verbindungsstatus lässt sich jederzeit über `/api/health` prüfen.
 - **Besondere Entscheidungen:**
-  - **Kapselung der PV-Ertragsberechnung:** Die aktuelle Berechnung über einen statischen Wetterfaktor (`0.22`) ist bewusst in `estimateSolarOutputKw(pvKwp, weather)` ([`calculator.ts`](./src/lib/energy/calculator.ts)) isoliert. Langfristig gehört an diese Stelle ein physikalisches, wetterbasiertes Berechnungsmodell (Globalstrahlung, Bewölkung, Sonnenstand, Modulwirkungsgrad), ohne UI oder Datenbankschema anpassen zu müssen.
+  - **Kapselung der PV-Ertragsberechnung:** Die PV-Leistungsberechnung wurde von Beginn an sauber in `estimateSolarOutputKw(pvKwp, weather)` bzw. `calculateSolarYieldFactor()` ([`calculator.ts`](./src/lib/energy/calculator.ts)) isoliert. Dadurch konnte der ursprüngliche statische Prototyp-Faktor (`0.22`) nahtlos durch ein strahlungsbasiertes Modell (`shortwave_radiation` / STC `1000 W/m²` × Performance Ratio `0.85`, nachts zwingend `0.0 kW`) ersetzt werden, ohne UI-Struktur oder Datenbankschema umzubauen.
   - **Wiederverwendbarer `ScenarioWorkspace`:** Cockpit (`/`), Erfassen (`/szenarien/neu`) und Bearbeiten (`/szenarien/[id]/bearbeiten`) teilen sich eine gemeinsame Workspace-Komponente, um konsistentes Verhalten sicherzustellen.
 
 ### 3.5 Validate
@@ -167,13 +169,24 @@ Eigenheimbesitzende und Interessierte an Photovoltaik-, Batteriespeicher- und E-
 ### 4.1 Software-Erweiterungen
 
 #### 4.1.1 Live-Wetterdaten über Open-Meteo API
-- **Beschreibung & Nutzen:** Das Smart Energy Cockpit ruft reale, aktuelle Wetterdaten (Temperatur, Wetterzustand nach WMO-Code, Bewölkungsgrad und aktuelles Wetter-Icon) für den gewählten Standort (Standard: Zürich, Schweiz; dynamisch per Geocoding auch für andere Standorte aus gespeicherten Szenarien) über die kostenlose Open-Meteo API ab. Dadurch wirkt das Dashboard realitätsnah und schafft die technische Grundlage für ein späteres wetterbasiertes PV-Leistungsmodell.
-- **Abgrenzung zum Mindestumfang:** Der verbindliche Mindestumfang erfordert lediglich statische Demo-Wetterwerte. Die serverseitige Anbindung einer externen REST-API inkl. Geocoding, 10-Minuten-Cache, Timeout-Absicherung, manuellem Refresh-Endpunkt (`/api/weather`) sowie automatischem Offline-Fallback geht darüber hinaus. Die PV-Leistungsberechnung selbst bleibt bewusst unverändert.
+- **Beschreibung & Nutzen:** Das Smart Energy Cockpit ruft reale, aktuelle Wetterdaten (Temperatur, Wetterzustand nach WMO-Code, Bewölkungsgrad, Globalstrahlung in `W/m²`, Tages-/Nachtstatus und dynamisches Wetter-Icon inkl. Mond-Symbol bei klarer Nacht) über die kostenlose Open-Meteo API ab (Standard: Zürich, Schweiz).
+- **Abgrenzung zum Mindestumfang:** Der verbindliche Mindestumfang erfordert lediglich statische Demo-Wetterwerte. Die serverseitige Anbindung einer externen REST-API inkl. 10-Minuten-Cache, Timeout-Absicherung, manuellem Refresh-Endpunkt (`/api/weather`) sowie automatischem Offline-Fallback geht darüber hinaus.
 - **Umsetzung:**
   - Serverseitiger Weather-Service in [`src/lib/server/weather.ts`](./src/lib/server/weather.ts) (`getCurrentWeather`, `resolveCoordinates`, `mapWmoWeatherCode`, Caching & Fallback).
-  - API-Endpunkt [`src/routes/api/weather/+server.ts`](./src/routes/api/weather/+server.ts) für manuelle Aktualisierung aus der UI.
+  - API-Endpunkt [`src/routes/api/weather/+server.ts`](./src/routes/api/weather/+server.ts) für koordinaten- oder ortsbasierte Aktualisierung aus der UI.
   - Einbindung in die Server-Loads von [`/`](./src/routes/+page.server.ts), [`/szenarien/neu`](./src/routes/szenarien/neu/+page.server.ts) und [`/szenarien/[id]/bearbeiten`](./src/routes/szenarien/%5Bid%5D/bearbeiten/+page.server.ts) sowie Darstellung mit dynamischen Wetter-Icons und `Live-Wetter`/`Fallback`-Badge in [`src/lib/components/WeatherCard.svelte`](./src/lib/components/WeatherCard.svelte).
 - **Nachweise:** Relevante Codestellen siehe oben ([`weather.ts`](./src/lib/server/weather.ts), [`+server.ts`](./src/routes/api/weather/+server.ts), [`WeatherCard.svelte`](./src/lib/components/WeatherCard.svelte)); Live-Verifikation über `/api/weather` auf https://energyflowdashboard.netlify.app/api/weather. _(Screenshot der Live-Wetterkarte nach Deploy ergänzen.)_
+- **Bezug zur Evaluation:** Nein.
+
+#### 4.1.2 Dynamische Standortwahl (Geocoding & `localStorage`) und strahlungsbasierte PV-Berechnung
+- **Beschreibung & Nutzen:** In der Karte *«Dein Standort»* können Nutzer direkt per Klick auf den Ortsnamen (mit dezentem Stift-Icon) beliebige Orte oder Postleitzahlen weltweit suchen und per Autocomplete-Vorschlagsliste auswählen. Nach der Auswahl werden sofort die lokalen Wetter- und Globalstrahlungsdaten (`shortwave_radiation_instant` / `shortwave_radiation`) abgerufen, die **Aktuelle Solarleistung** sowie der gesamte Energiefluss im Cockpit neu berechnet und der gewählte Standort im `localStorage` persistiert. Insbesondere wird nachts (`is_day === 0` bzw. `0 W/m²`) realistisch `0.0 kW` Solarleistung berechnet statt eines statischen Demo-Werts.
+- **Abgrenzung zum Mindestumfang:** Der Mindestumfang sieht einen fixen Demo-Standort (`Zürich, Schweiz`) und einen statischen Solarfaktor vor. Interaktives Inline-Geocoding mit Autocomplete, Tastaturnavigation, clientseitiger `localStorage`-Persistenz, koordinatenbasiertem «Aktualisieren»-Button sowie physikalisch angenäherter Globalstrahlungs-Berechnung sind vollwertige Erweiterungen.
+- **Umsetzung:**
+  - Geocoding-Endpunkt [`src/routes/api/geocoding/+server.ts`](./src/routes/api/geocoding/+server.ts) und Suchfunktion `searchLocations()` in [`src/lib/server/weather.ts`](./src/lib/server/weather.ts) über die Open-Meteo Geocoding API (Ortsnamen & PLZ, Sprache `de`, bis zu 5 deduplizierte Vorschläge als `Stadt, Land` inkl. Region).
+  - Strahlungsbasierte Ertragsberechnung `calculateSolarYieldFactor()` in [`src/lib/energy/calculator.ts`](./src/lib/energy/calculator.ts) (Referenz `STC = 1000 W/m²`, Performance Ratio `0.85`, nachts zwingend `0`; Fallback auf Bewölkung/Standardwert bei fehlenden Strahlungsdaten).
+  - Interaktive Inline-Bearbeitung mit debounced Autocomplete, Tastatursteuerung (`↑`/`↓`/`Enter`/`Esc`), dezenter Fehleranzeige bei unbekanntem Ort (ohne bestehende Wetterdaten zu überschreiben) und Strahlungs-/Nachtanzeige in [`src/lib/components/WeatherCard.svelte`](./src/lib/components/WeatherCard.svelte).
+  - `localStorage`-Persistenz (`entraik_selected_location`, Fallback `Zürich, Schweiz`), sofortiges Wetter-/PV-Update und koordinatenbasierter Refresh in [`src/lib/components/ScenarioWorkspace.svelte`](./src/lib/components/ScenarioWorkspace.svelte).
+- **Nachweise:** Relevante Codestellen siehe [`api/geocoding/+server.ts`](./src/routes/api/geocoding/+server.ts), [`weather.ts`](./src/lib/server/weather.ts), [`calculator.ts`](./src/lib/energy/calculator.ts), [`WeatherCard.svelte`](./src/lib/components/WeatherCard.svelte) und [`ScenarioWorkspace.svelte`](./src/lib/components/ScenarioWorkspace.svelte); Live-Verifikation über `/api/geocoding?q=Bern` und `/api/weather?lat=...&lon=...`.
 - **Bezug zur Evaluation:** Nein.
 
 ---
@@ -182,9 +195,9 @@ Eigenheimbesitzende und Interessierte an Photovoltaik-, Batteriespeicher- und E-
 
 - **Repository & Struktur:** Repository-Link siehe [Projektübersicht](#projektübersicht--zugänge).
   - `src/lib/energy/` – Isomorphe Typen, Berechnungs- und Validierungslogik
-  - `src/lib/server/` – Server-only MongoDB-Verbindung & Szenarien-Repository
+  - `src/lib/server/` – Server-only MongoDB-Verbindung, Szenarien-Repository & Open-Meteo Wetter-/Geocoding-Service
   - `src/lib/components/` – Wiederverwendbare Svelte-5-UI-Komponenten
-  - `src/routes/` – SvelteKit-3-Seiten, Server Actions und `/api/health`
+  - `src/routes/` – SvelteKit-3-Seiten, Server Actions sowie `/api/health`, `/api/weather` und `/api/geocoding`
   - `docs/` – Architektur- und KI-Protokoll (`architektur.md`, `ki-einsatz.md`)
 - **Commit-Praxis:** Sprechende, kleinschrittige Commits entlang der 6 Umsetzungsphasen (`chore:`, `docs:`, `feat:`) nach manueller Prüfung und lokalem Build-Check.
 
@@ -197,7 +210,7 @@ In diesem Projekt wurde KI gezielt als Coding-Assistent im Rahmen eines struktur
 ### 6.1 KI-Tools
 - **Eingesetzte Tools:** Antigravity Coding-Agent (Gemini-basiert) in der lokalen Entwicklungsumgebung.
 - **Zweck & Umfang:** Schrittweise Unterstützung bei Projekt-Scaffolding (SvelteKit 3 + Tailwind CSS v4), Ausarbeitung der Architektur- und Datenmodelldokumentation, Implementierung von Svelte-5-Komponenten, Form Actions, MongoDB-CRUD-Logik, Client-/Server-Validierungen, Fehler- und Statusanzeigen sowie Aufbereitung der Dokumentation (`README.md`, `AGENTS.md`, `docs/*`).
-- **Eigene Leistung (Abgrenzung):** Eigenständige Produktidee («Entraik – Smart Energy Cockpit»), Bereitstellung der visuellen UI-Vorlage ([Bildvorlage.png](./Bildvorlage.png)), Vorgabe der Anforderungen und des 6-stufigen Arbeitsplans, inhaltliche Steuerung und Freigabe vor jedem Schritt, fachliche Kritik am vereinfachten Solar-Faktor (Architekturvorgabe für ein künftiges wetterbasiertes Berechnungsmodell), Einrichtung von MongoDB Atlas (`cluster0`) inkl. `.env`, eigenständiges Testen aller Workflows, Git-Management/Pushes sowie Einrichtung des Netlify-Deployments.
+- **Eigene Leistung (Abgrenzung):** Eigenständige Produktidee («Entraik – Smart Energy Cockpit»), Bereitstellung der visuellen UI-Vorlage ([Bildvorlage.png](./Bildvorlage.png)), Vorgabe der Anforderungen und des 6-stufigen Arbeitsplans, inhaltliche Steuerung und Freigabe vor jedem Schritt, fachliche Kritik am vereinfachten Solar-Faktor (inkl. konkreter Korrekturvorgabe zur Einbindung der Globalstrahlung und korrekter Nacht-Berechnung `0.0 kW`), Einrichtung von MongoDB Atlas (`cluster0`) inkl. `.env`, eigenständiges Testen aller Workflows, Git-Management/Pushes sowie Einrichtung des Netlify-Deployments.
 
 ### 6.2 Vorgehen mit KI
 - **Arbeitsablauf & Aufgabenverteilung:** Strikte **Plan-first-Arbeitsweise** in 6 klar getrennten Schritten. Vor jeder grösseren Änderung erstellte der Agent einen kompakten Plan inkl. betroffener Dateien; die Umsetzung erfolgte erst nach expliziter Prüfung und Freigabe. Produktive Zugangsdaten, MongoDB-Atlas-Konfiguration, Git-Pushes und Netlify-Deployment blieben in eigener Hand.

@@ -5,25 +5,45 @@
 		consumer: ConsumerDefinition;
 		active: boolean;
 		onToggle: () => void;
+		sliderValue?: number;
+		sliderMin?: number;
+		sliderMax?: number;
+		sliderStep?: number;
+		onSliderChange?: (value: number) => void;
 	}
 
-	let { consumer, active, onToggle }: Props = $props();
+	let {
+		consumer,
+		active,
+		onToggle,
+		sliderValue,
+		sliderMin = 0,
+		sliderMax = 11,
+		sliderStep = 1,
+		onSliderChange
+	}: Props = $props();
+
+	let hasSlider = $derived(typeof onSliderChange === 'function' && typeof sliderValue === 'number');
+	let displayPowerKw = $derived(hasSlider ? (sliderValue ?? 0) : consumer.powerKw);
+	let sliderPct = $derived(
+		hasSlider && sliderMax > sliderMin
+			? (((sliderValue ?? 0) - sliderMin) / (sliderMax - sliderMin)) * 100
+			: 0
+	);
 
 	let inactiveIconColor = $derived(
 		consumer.key === 'light' || consumer.key === 'washingMachine'
 			? 'bg-blue-50/70 text-blue-500'
 			: 'bg-slate-100/90 text-slate-600'
 	);
+
+	function handleSliderInput(event: Event) {
+		const target = event.currentTarget as HTMLInputElement;
+		onSliderChange?.(Number(target.value));
+	}
 </script>
 
-<button
-	type="button"
-	onclick={onToggle}
-	aria-pressed={active}
-	class="group flex flex-col justify-between rounded-2xl border p-4 text-left transition-all {active
-		? 'border-emerald-300 bg-emerald-50/40 shadow-sm ring-1 ring-emerald-200'
-		: 'border-slate-200/80 bg-white shadow-2xs hover:border-slate-300 hover:shadow-xs'}"
->
+{#snippet cardHeaderAndValue()}
 	<div class="flex w-full items-start justify-between gap-2">
 		<div
 			class="flex h-8 w-8 items-center justify-center rounded-lg transition-colors {active
@@ -81,7 +101,56 @@
 					? 'text-slate-800'
 					: 'text-slate-500'}"
 		>
-			{consumer.powerKw.toFixed(1)} kW
+			{displayPowerKw.toFixed(1)} kW
 		</p>
 	</div>
-</button>
+{/snippet}
+
+{#if hasSlider}
+	<div
+		class="group flex flex-col justify-between rounded-2xl border p-4 text-left transition-all {active
+			? 'border-emerald-300 bg-emerald-50/40 shadow-sm ring-1 ring-emerald-200'
+			: 'border-slate-200/80 bg-white shadow-2xs hover:border-slate-300 hover:shadow-xs'}"
+	>
+		<button
+			type="button"
+			onclick={onToggle}
+			aria-pressed={active}
+			class="w-full text-left focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:outline-none"
+		>
+			{@render cardHeaderAndValue()}
+		</button>
+
+		<div class="mt-3 border-t border-slate-200/70 pt-2.5">
+			<label for="slider-ev-charging" class="sr-only">
+				E-Auto Ladeleistung in kW ({sliderMin} bis {sliderMax} kW)
+			</label>
+			<input
+				id="slider-ev-charging"
+				type="range"
+				min={sliderMin}
+				max={sliderMax}
+				step={sliderStep}
+				value={sliderValue}
+				oninput={handleSliderInput}
+				style="--slider-color: #2563eb; --slider-pct: {sliderPct}%;"
+				class="energy-slider"
+			/>
+			<div class="mt-1 flex justify-between text-[10px] font-medium text-slate-400">
+				<span>{sliderMin} kW</span>
+				<span>{sliderMax} kW</span>
+			</div>
+		</div>
+	</div>
+{:else}
+	<button
+		type="button"
+		onclick={onToggle}
+		aria-pressed={active}
+		class="group flex flex-col justify-between rounded-2xl border p-4 text-left transition-all {active
+			? 'border-emerald-300 bg-emerald-50/40 shadow-sm ring-1 ring-emerald-200'
+			: 'border-slate-200/80 bg-white shadow-2xs hover:border-slate-300 hover:shadow-xs'}"
+	>
+		{@render cardHeaderAndValue()}
+	</button>
+{/if}

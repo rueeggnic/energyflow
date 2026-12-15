@@ -16,7 +16,9 @@
 	let deleting = $state(false);
 
 	let activeConsumerLabels = $derived(
-		CONSUMER_CATALOG.filter((c) => scenario.config.consumers[c.key]).map((c) => c.label)
+		CONSUMER_CATALOG.filter((c) => scenario.config.consumers[c.key]).map((c) =>
+			c.isWallbox ? `${c.label} (${scenario.config.evChargingKw} kW)` : c.label
+		)
 	);
 
 	let formattedDate = $derived(
