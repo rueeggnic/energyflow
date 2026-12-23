@@ -159,8 +159,16 @@
 		<input type="hidden" name="batterySocPercent" value={config.batterySocPercent} />
 		<input type="hidden" name="baseLoadKw" value={config.baseLoadKw} />
 		<input type="hidden" name="evChargingKw" value={config.evChargingKw} />
+		<input type="hidden" name="evChargingStartHour" value={config.evChargingStartHour} />
+		<input type="hidden" name="evChargingEndHour" value={config.evChargingEndHour} />
 		<input type="hidden" name="consumer_light" value={String(config.consumers.light)} />
 		<input type="hidden" name="consumer_cooking" value={String(config.consumers.cooking)} />
+		<input type="hidden" name="consumer_cookingLunch" value={String(config.consumers.cookingLunch)} />
+		<input
+			type="hidden"
+			name="consumer_cookingDinner"
+			value={String(config.consumers.cookingDinner)}
+		/>
 		<input
 			type="hidden"
 			name="consumer_washingMachine"

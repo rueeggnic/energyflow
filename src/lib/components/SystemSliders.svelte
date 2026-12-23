@@ -5,47 +5,17 @@
 		pvKwp: number;
 		batteryCapacityKwh: number;
 		baseLoadKw: number;
-		onRequestPvChange?: (nextPvKwp: number) => void;
 	}
 
 	let {
 		pvKwp = $bindable(),
 		batteryCapacityKwh = $bindable(),
-		baseLoadKw = $bindable(),
-		onRequestPvChange
+		baseLoadKw = $bindable()
 	}: Props = $props();
 
-	let previewPvKwp = $state<number | null>(null);
-	let displayedPvKwp = $derived(previewPvKwp ?? pvKwp);
-
 	let pvPct = $derived(
-		((displayedPvKwp - CONFIG_LIMITS.pvKwp.min) /
-			(CONFIG_LIMITS.pvKwp.max - CONFIG_LIMITS.pvKwp.min)) *
-			100
+		((pvKwp - CONFIG_LIMITS.pvKwp.min) / (CONFIG_LIMITS.pvKwp.max - CONFIG_LIMITS.pvKwp.min)) * 100
 	);
-
-	function handlePvInput(event: Event) {
-		const nextVal = Number((event.currentTarget as HTMLInputElement).value);
-		if (!Number.isFinite(nextVal)) return;
-		if (onRequestPvChange) {
-			previewPvKwp = nextVal;
-		} else {
-			pvKwp = nextVal;
-		}
-	}
-
-	function handlePvCommit(event: Event) {
-		const nextVal = Number((event.currentTarget as HTMLInputElement).value);
-		previewPvKwp = null;
-		if (!Number.isFinite(nextVal)) return;
-		if (onRequestPvChange) {
-			if (Math.abs(nextVal - pvKwp) > 0.001) {
-				onRequestPvChange(nextVal);
-			}
-		} else {
-			pvKwp = nextVal;
-		}
-	}
 	let batteryPct = $derived(
 		((batteryCapacityKwh - CONFIG_LIMITS.batteryCapacityKwh.min) /
 			(CONFIG_LIMITS.batteryCapacityKwh.max - CONFIG_LIMITS.batteryCapacityKwh.min)) *
@@ -68,7 +38,7 @@
 				Solarleistung (PV)
 			</label>
 			<p class="mt-0.5 text-2xl font-bold tracking-tight text-slate-900">
-				{Number.isInteger(displayedPvKwp) ? displayedPvKwp : displayedPvKwp.toFixed(1)} kWp
+				{Number.isInteger(pvKwp) ? pvKwp : pvKwp.toFixed(1)} kWp
 			</p>
 			<input
 				id="slider-pv"
@@ -76,9 +46,7 @@
 				min={CONFIG_LIMITS.pvKwp.min}
 				max={CONFIG_LIMITS.pvKwp.max}
 				step={CONFIG_LIMITS.pvKwp.step}
-				value={displayedPvKwp}
-				oninput={handlePvInput}
-				onchange={handlePvCommit}
+				bind:value={pvKwp}
 				style="--slider-color: #e59a1a; --slider-pct: {pvPct}%;"
 				class="energy-slider mt-2.5"
 			/>

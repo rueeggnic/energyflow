@@ -1,0 +1,360 @@
+import {
+	CONFIG_LIMITS,
+	CONSUMER_CATALOG,
+	DEFAULT_EV_CHARGING_WINDOW,
+	type EnergySystemConfig
+} from '#lib/energy/types.ts';
+
+export type SeasonKey = 'winter' | 'spring' | 'summer' | 'autumn';
+
+export interface SeasonDefinition {
+	key: SeasonKey;
+	label: string;
+	subtitle: string;
+	sunriseHour: number;
+	sunsetHour: number;
+	peakYieldFactor: number;
+	lightWindows: readonly (readonly [number, number])[];
+}
+
+export const SEASONS: readonly SeasonDefinition[] = [
+	{
+		key: 'winter',
+		label: 'Winter',
+		subtitle: 'Kurze Tage · tiefer Sonnenstand',
+		sunriseHour: 8.25,
+		sunsetHour: 16.75,
+		peakYieldFactor: 0.34,
+		lightWindows: [
+			[6.5, 8.25],
+			[16.75, 22.5]
+		]
+	},
+	{
+		key: 'spring',
+		label: 'Frühling',
+		subtitle: 'Ausgewogene Tage · steigender Ertrag',
+		sunriseHour: 6.5,
+		sunsetHour: 20.0,
+		peakYieldFactor: 0.68,
+		lightWindows: [[20.0, 22.5]]
+	},
+	{
+		key: 'summer',
+		label: 'Sommer',
+		subtitle: 'Lange Sonnentage · maximaler Ertrag',
+		sunriseHour: 5.5,
+		sunsetHour: 21.25,
+		peakYieldFactor: 0.85,
+		lightWindows: [[21.25, 23.0]]
+	},
+	{
+		key: 'autumn',
+		label: 'Herbst',
+		subtitle: 'Kürzere Tage · mittlerer Ertrag',
+		sunriseHour: 7.5,
+		sunsetHour: 18.5,
+		peakYieldFactor: 0.52,
+		lightWindows: [
+			[6.5, 7.5],
+			[18.5, 22.5]
+		]
+	}
+] as const;
+
+export const CONSUMER_TIME_WINDOWS = {
+	cookingLunch: { startHour: 12.0, endHour: 12.75, label: '12:00–12:45' },
+	cookingDinner: { startHour: 18.0, endHour: 19.0, label: '18:00–19:00' },
+	washingMachine: { startHour: 13.0, endHour: 15.0, label: '13:00–15:00' }
+} as const;
+
+export interface SeasonalChartPoint {
+	hour: number;
+	label: string;
+	solarKw: number;
+	consumptionTotalKw: number;
+	evChargerKw: number;
+	batteryKwh: number;
+	gridKw: number;
+}
+
+export interface SeasonalDaySimulation {
+	season: SeasonDefinition;
+	points: SeasonalChartPoint[];
+	totals: {
+		solarKwh: number;
+		consumptionKwh: number;
+		gridImportKwh: number;
+		gridExportKwh: number;
+		autarkyPercent: number;
+		peakSolarKw: number;
+		peakConsumptionKw: number;
+	};
+}
+
+const STEP_MINUTES = 15;
+const STEP_HOURS = STEP_MINUTES / 60; // 0.25 h
+const STEPS_PER_DAY = Math.round(24 / STEP_HOURS); // 96 Intervalle
+
+const LIGHT_POWER_KW = CONSUMER_CATALOG.find((c) => c.key === 'light')?.powerKw ?? 0.3;
+const COOKING_POWER_KW = CONSUMER_CATALOG.find((c) => c.key === 'cooking')?.powerKw ?? 2.2;
+const WASHING_POWER_KW = CONSUMER_CATALOG.find((c) => c.key === 'washingMachine')?.powerKw ?? 1.8;
+
+function round1(value: number): number {
+	const rounded = Math.round(value * 10) / 10;
+	return Object.is(rounded, -0) ? 0 : rounded;
+}
+
+function round2(value: number): number {
+	const rounded = Math.round(value * 100) / 100;
+	return Object.is(rounded, -0) ? 0 : rounded;
+}
+
+function round3(value: number): number {
+	const rounded = Math.round(value * 1000) / 1000;
+	return Object.is(rounded, -0) ? 0 : rounded;
+}
+
+export function formatHourLabel(hour: number): string {
+	const totalMinutes = Math.round(hour * 60);
+	const clamped = Math.min(24 * 60, Math.max(0, totalMinutes));
+	const hh = Math.floor(clamped / 60);
+	const mm = clamped % 60;
+	return `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
+}
+
+function computeSeasonalSolarKw(
+	pvKwp: number,
+	season: SeasonDefinition,
+	hour: number,
+	latitude = 47.3769
+): number {
+	const safePv = Math.max(0, pvKwp);
+	if (safePv <= 0) return 0;
+
+	// Dezente Breitengrad-Anpassung relativ zur Schweiz (~47.4° N)
+	const absLat = Math.min(66, Math.max(0, Math.abs(latitude)));
+	const latOffset = (47.4 - absLat) / 47.4; // positiv südlicher, negativ nördlicher
+	const seasonalLatSensitivity =
+		season.key === 'winter' ? 0.35 : season.key === 'summer' ? 0.08 : 0.18;
+	const latFactor = Math.min(1.22, Math.max(0.55, 1 + latOffset * seasonalLatSensitivity));
+
+	if (hour <= season.sunriseHour || hour >= season.sunsetHour) {
+		return 0;
+	}
+
+	const dayFraction = (hour - season.sunriseHour) / (season.sunsetHour - season.sunriseHour);
+	const bellCurve = Math.pow(Math.sin(Math.PI * dayFraction), 1.35);
+	const yieldFactor = Math.min(1, Math.max(0, season.peakYieldFactor * latFactor * bellCurve));
+	return round2(safePv * yieldFactor);
+}
+
+function computeHourlyConsumption(
+	config: EnergySystemConfig,
+	season: SeasonDefinition,
+	hour: number
+): { totalKw: number; evKw: number } {
+	let householdKw = Math.max(0, config.baseLoadKw);
+
+	if (config.consumers.light) {
+		const isLightOn = season.lightWindows.some(([start, end]) => hour >= start && hour < end);
+		if (isLightOn) {
+			householdKw += LIGHT_POWER_KW;
+		}
+	}
+
+	if (
+		config.consumers.cookingLunch &&
+		hour >= CONSUMER_TIME_WINDOWS.cookingLunch.startHour &&
+		hour < CONSUMER_TIME_WINDOWS.cookingLunch.endHour
+	) {
+		householdKw += COOKING_POWER_KW;
+	}
+
+	if (
+		config.consumers.cookingDinner &&
+		hour >= CONSUMER_TIME_WINDOWS.cookingDinner.startHour &&
+		hour < CONSUMER_TIME_WINDOWS.cookingDinner.endHour
+	) {
+		householdKw += COOKING_POWER_KW;
+	}
+
+	if (
+		config.consumers.washingMachine &&
+		hour >= CONSUMER_TIME_WINDOWS.washingMachine.startHour &&
+		hour < CONSUMER_TIME_WINDOWS.washingMachine.endHour
+	) {
+		householdKw += WASHING_POWER_KW;
+	}
+
+	let evKw = 0;
+	if (config.consumers.evCharging && config.evChargingKw > 0) {
+		const startHour = Number.isFinite(config.evChargingStartHour)
+			? Math.min(23, Math.max(0, config.evChargingStartHour))
+			: DEFAULT_EV_CHARGING_WINDOW.startHour;
+		const endHour = Number.isFinite(config.evChargingEndHour)
+			? Math.min(24, Math.max(startHour + 1, config.evChargingEndHour))
+			: DEFAULT_EV_CHARGING_WINDOW.endHour;
+
+		if (hour >= startHour && hour < endHour) {
+			evKw = Math.min(
+				CONFIG_LIMITS.evChargingKw.max,
+				Math.max(CONFIG_LIMITS.evChargingKw.min, config.evChargingKw)
+			);
+		}
+	}
+
+	return {
+		totalKw: round2(householdKw + evKw),
+		evKw: round2(evKw)
+	};
+}
+
+/**
+ * Passt den Batteriespeicher für ein 15-Minuten-Intervall direkt anhand der Energiebilanz an:
+ * ΔE (15 min) = Solarertrag (15 min) - Verbrauch Total (15 min).
+ * Begrenzt auf [0 kWh (0 %), batteryCapacityKwh (100 % voll gemäss eingestelltem Parameter)].
+ * - Batterie voll (100 %) & Überschuss (> 0): Netzeinspeisung = Ertrag - Verbrauch Total (bzw. Rest nach Voll-Ladung).
+ * - Batterie leer (0 %) & Defizit (< 0): Netzbezug = Verbrauch Total - Ertrag (bzw. Rest nach Entladung auf 0 %).
+ */
+function stepBatteryInterval(
+	startKwh: number,
+	capacityKwh: number,
+	solarKw: number,
+	consumptionKw: number,
+	dtHours: number
+): {
+	nextKwh: number;
+	effectiveBatteryPowerKw: number;
+	gridKw: number;
+	gridExportKwh: number;
+	gridImportKwh: number;
+} {
+	const capacity = Math.max(0, capacityKwh);
+	const clampedStartKwh = capacity <= 0 ? 0 : Math.min(capacity, Math.max(0, startKwh));
+
+	const solarKwh15m = solarKw * dtHours;
+	const consumptionKwh15m = consumptionKw * dtHours;
+	const netEnergyKwh = solarKwh15m - consumptionKwh15m;
+
+	const nextKwh =
+		capacity <= 0 ? 0 : round3(Math.min(capacity, Math.max(0, clampedStartKwh + netEnergyKwh)));
+	const actualBatteryDeltaKwh = nextKwh - clampedStartKwh;
+	const gridEnergyKwh = netEnergyKwh - actualBatteryDeltaKwh;
+	const gridExportKwh = gridEnergyKwh > 0 ? gridEnergyKwh : 0;
+	const gridImportKwh = gridEnergyKwh < 0 ? Math.abs(gridEnergyKwh) : 0;
+
+	const effectiveBatteryPowerKw = dtHours > 0 ? round2(actualBatteryDeltaKwh / dtHours) : 0;
+	const gridKw = dtHours > 0 ? round2(gridEnergyKwh / dtHours) : 0;
+
+	return { nextKwh, effectiveBatteryPowerKw, gridKw, gridExportKwh, gridImportKwh };
+}
+
+/**
+ * Simuliert einen repräsentativen 24h-Tag für eine Jahreszeit im 15-Minuten-Raster.
+ * Ein vorgeschalteter Einschwing-Tag sorgt dafür, dass der angezeigte 24h-Tag um 00:00
+ * mit dem realistischen Rest-Ladestand der jeweiligen Saison startet (0 % bis 100 % von batteryCapacityKwh).
+ */
+export function simulateSeasonalDay(
+	config: EnergySystemConfig,
+	season: SeasonDefinition,
+	latitude = 47.3769
+): SeasonalDaySimulation {
+	const capacity = Math.max(0, config.batteryCapacityKwh);
+	let batteryKwh = 0;
+
+	// Einschwing-Tage, damit 00:00 und 24:00 im eingeschwungenen Saison-Zyklus liegen
+	for (let warmupDay = 0; warmupDay < 2; warmupDay++) {
+		for (let step = 0; step < STEPS_PER_DAY; step++) {
+			const hour = step * STEP_HOURS;
+			const midHour = hour + STEP_HOURS / 2;
+			const solarKw = computeSeasonalSolarKw(config.pvKwp, season, midHour, latitude);
+			const { totalKw } = computeHourlyConsumption(config, season, hour);
+			const result = stepBatteryInterval(batteryKwh, capacity, solarKw, totalKw, STEP_HOURS);
+			batteryKwh = result.nextKwh;
+		}
+	}
+
+	// Angezeigter Tag (Tag 2)
+	const points: SeasonalChartPoint[] = [];
+	let solarKwh = 0;
+	let consumptionKwh = 0;
+	let gridImportKwh = 0;
+	let gridExportKwh = 0;
+	let peakSolarKw = 0;
+	let peakConsumptionKw = 0;
+
+	for (let step = 0; step < STEPS_PER_DAY; step++) {
+		const hour = step * STEP_HOURS;
+		const midHour = hour + STEP_HOURS / 2;
+		const solarKw = computeSeasonalSolarKw(config.pvKwp, season, midHour, latitude);
+		const { totalKw, evKw } = computeHourlyConsumption(config, season, hour);
+		const result = stepBatteryInterval(batteryKwh, capacity, solarKw, totalKw, STEP_HOURS);
+
+		points.push({
+			hour,
+			label: formatHourLabel(hour),
+			solarKw,
+			consumptionTotalKw: totalKw,
+			evChargerKw: evKw,
+			batteryKwh: round2(batteryKwh),
+			gridKw: result.gridKw
+		});
+
+		batteryKwh = result.nextKwh;
+		solarKwh += solarKw * STEP_HOURS;
+		consumptionKwh += totalKw * STEP_HOURS;
+		gridImportKwh += result.gridImportKwh;
+		gridExportKwh += result.gridExportKwh;
+		if (solarKw > peakSolarKw) peakSolarKw = solarKw;
+		if (totalKw > peakConsumptionKw) peakConsumptionKw = totalKw;
+	}
+
+	// Abschlusspunkt bei 24:00 Uhr für bündige 00:00–24:00 Darstellung
+	const midnightConsumption = computeHourlyConsumption(config, season, 0);
+	const midnightResult = stepBatteryInterval(
+		batteryKwh,
+		capacity,
+		0,
+		midnightConsumption.totalKw,
+		STEP_HOURS
+	);
+	points.push({
+		hour: 24,
+		label: '24:00',
+		solarKw: 0,
+		consumptionTotalKw: midnightConsumption.totalKw,
+		evChargerKw: midnightConsumption.evKw,
+		batteryKwh: round2(batteryKwh),
+		gridKw: midnightResult.gridKw
+	});
+
+	const autarkyPercent =
+		consumptionKwh <= 0
+			? 100
+			: Math.max(
+					0,
+					Math.min(100, Math.round(((consumptionKwh - gridImportKwh) / consumptionKwh) * 100))
+				);
+
+	return {
+		season,
+		points,
+		totals: {
+			solarKwh: round1(solarKwh),
+			consumptionKwh: round1(consumptionKwh),
+			gridImportKwh: round1(gridImportKwh),
+			gridExportKwh: round1(gridExportKwh),
+			autarkyPercent,
+			peakSolarKw: round1(peakSolarKw),
+			peakConsumptionKw: round1(peakConsumptionKw)
+		}
+	};
+}
+
+export function simulateAllSeasons(
+	config: EnergySystemConfig,
+	latitude = 47.3769
+): SeasonalDaySimulation[] {
+	return SEASONS.map((season) => simulateSeasonalDay(config, season, latitude));
+}

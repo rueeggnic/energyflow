@@ -1,11 +1,7 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
 	import { formatGridLabel } from '#lib/energy/calculator.ts';
-	import {
-		CONSUMER_CATALOG,
-		SCENARIO_STATUS_LABELS,
-		type EnergyScenario
-	} from '#lib/energy/types.ts';
+	import { SCENARIO_STATUS_LABELS, type EnergyScenario } from '#lib/energy/types.ts';
 
 	interface Props {
 		scenario: EnergyScenario;
@@ -15,11 +11,28 @@
 	let confirmingDelete = $state(false);
 	let deleting = $state(false);
 
-	let activeConsumerLabels = $derived(
-		CONSUMER_CATALOG.filter((c) => scenario.config.consumers[c.key]).map((c) =>
-			c.isWallbox ? `${c.label} (${scenario.config.evChargingKw} kW)` : c.label
-		)
-	);
+	let activeConsumerLabels = $derived.by(() => {
+		const labels: string[] = [];
+		if (scenario.config.consumers.light) {
+			labels.push('Licht');
+		}
+		if (scenario.config.consumers.cookingLunch && scenario.config.consumers.cookingDinner) {
+			labels.push('Kochen (Mittag & Abend)');
+		} else if (scenario.config.consumers.cookingLunch) {
+			labels.push('Kochen (Mittag)');
+		} else if (scenario.config.consumers.cookingDinner || scenario.config.consumers.cooking) {
+			labels.push('Kochen (Abend)');
+		}
+		if (scenario.config.consumers.washingMachine) {
+			labels.push('Waschmaschine');
+		}
+		if (scenario.config.consumers.evCharging && scenario.config.evChargingKw > 0) {
+			const start = String(scenario.config.evChargingStartHour).padStart(2, '0');
+			const end = String(scenario.config.evChargingEndHour).padStart(2, '0');
+			labels.push(`E-Auto (${scenario.config.evChargingKw} kW, ${start}–${end} Uhr)`);
+		}
+		return labels;
+	});
 
 	let formattedDate = $derived(
 		new Intl.DateTimeFormat('de-CH', {

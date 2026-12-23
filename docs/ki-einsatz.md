@@ -95,6 +95,16 @@
   - PV-Slider nutzt im Cockpit eine flüssige Drag-Vorschau und öffnet den Bestätigungsdialog erst beim Loslassen (`onchange`), um Fehl-Popups während des Ziehens zu vermeiden.
   - Exakte 5-Minuten-Batterie-Fortschreibung (`stepBattery5Minutes`) mit Wirkungsgrad $\eta = 0.9$ bei der Entladung bis `0%` (`0.0 kWh`) und atomarem `lastBucketStart`-Claim gegen Doppelberechnungen.
 
+### Erweiterung – Wechsel auf On-Demand 24h-Saisonvergleich (4 Jahreszeiten) & Rückbau der 5-Minuten-Telemetrie (2026-12-23)
+- **Anlass / Ziel:** Vermeidung endlosen Datenwachstums durch 5-Minuten-Hintergrund-Buckets bei gleichzeitiger Verbesserung des Kundennutzens: Statt einer laufenden Live-Zeitreihe werden vier 24h-Saison-Charts (**Winter, Frühling, Sommer, Herbst**) on-demand berechnet und im responsiven 2×2-Raster (mobil untereinander) dargestellt.
+- **KI-Unterstützung:** Ausarbeitung des Umsetzungsplans, Erstellung von `src/lib/energy/seasonalSimulation.ts` und `src/lib/components/SeasonalEnergyCharts.svelte`, Anpassung der Tages-Verbraucher in `ConsumerToggleCard.svelte` (Kochen Mittag/Abend getrennt, Waschmaschine 13:00–15:00, E-Auto 24h-Zeitspannen-Dual-Slider), Erweiterung von `types.ts`, `validation.ts`, `scenarios.ts`, `ScenarioSavePanel.svelte` und `ScenarioCard.svelte` sowie vollständiger Rückbau der 5-Minuten-Telemetrie (`EnergyHistoryChart.svelte`, `ConfirmResetModal.svelte`, `src/lib/server/telemetry*`, `src/routes/api/telemetry/*`, `src/hooks.server.ts`, `netlify/functions/telemetry-tick.mts`).
+- **Eigene Steuerung / Prüfung:** Architektonische Analyse zu Skalierung & Datenwachstum bei künftigen Kundenkonten, gezielte Vorgabe der neuen Tages-Verbrauchermuster (Kochen Mittag/Abend, Waschmaschine Zeitfenster, E-Auto 24h-Slider) sowie Plan-Freigabe.
+- **Besondere Entscheidungen:**
+  - Reine On-Demand-Simulation im 15-Minuten-Raster mit 2-Tage-Speicher-Einschwingen (0 DB-Last, skaliert beliebig auf viele Anlagen/Kunden).
+  - Einheitliche Y-Achsen-Skalierung über alle vier Saisons für direkten visuellen Vergleich zwischen Winter und Sommer.
+  - Responsives 2×2-Raster über bestehendes Tailwind CSS Grid (`grid-cols-1 md:grid-cols-2`) statt zusätzlicher Bootstrap-Abhängigkeit.
+  - Abwärtskompatibles Mapping älterer MongoDB-Szenarien (`cooking` -> `cookingDinner`, Default-Ladezeitfenster `18:00–21:00`).
+
 ---
 
 ## Reflexionsnotizen (für Kapitel 6.3 der README)

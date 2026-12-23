@@ -15,11 +15,8 @@ Die Anwendung folgt dem geführten End-to-End-Workflow von **Konfiguration & Liv
 | `/szenarien/neu` | **Neues Szenario erfassen** & vor dem Speichern simulieren | Initialisiert sauberen Erfassungsmodus | Parameter wählen, Name/Notiz/Status setzen, in MongoDB anlegen (`?/create`) |
 | `/szenarien/[id]/bearbeiten` | **Bestehendes Szenario bearbeiten** | Lädt Szenario per `ObjectId` (404 bei ungültiger/unbekannter ID) | Werte anpassen, Status aktualisieren (z. B. `abgeschlossen`), speichern (`?/update`) |
 | `/api/health` | **Technischer Health-Check** (aus Schritt 1) | `pingDatabase()` | Prüft MongoDB-Konfiguration und Erreichbarkeit |
-| `/api/telemetry/ingest` | **Live-Telemetrie-Ingest** (`POST`) | `ingestTelemetrySample()` | Validiert Live-Snapshot, schreibt in `energy_samples_raw` und aktualisiert `energy_buckets_5m` atomar |
-| `/api/telemetry/latest` | **Aktuellster Telemetrie-Stand** (`GET`) | `getLatestTelemetry()` | Liefert letzten Snapshot & MongoDB-Sync-Status für das Cockpit |
-| `/api/telemetry/series` | **5-Minuten-Zeitreihe** (`GET`) | `getTelemetrySeries()` | Liefert sortierte 5-Minuten-Buckets für `range=6h\|24h\|7d&interval=5m` |
-| `/api/telemetry/tick` | **Hintergrund-Tick** (`POST`) | `runTelemetryTick()` | Schreibt Live-Wetter & Batterie-SoC über $\Delta t$ fort (auch ohne offenen Browser; genutzt von Collector & Netlify Scheduled Function) |
-| `/api/telemetry/reset` | **Verlaufs-Reset** (`POST`) | `resetTelemetryForSite()` | Setzt `energy_samples_raw` & `energy_buckets_5m` nach Bestätigung bei PV- oder Standortänderung zurück |
+| `/api/weather` | **Live-Wetter** (`GET`) | `getCurrentWeather()` | Lädt aktuelle Wetter- & Strahlungsdaten (Open-Meteo) für Standort |
+| `/api/geocoding` | **Standortsuche** (`GET`) | `searchLocations()` | Autocomplete für Orte / PLZ über Open-Meteo Geocoding |
 
 ### Globale Navigation (`+layout.svelte` / `AppHeader.svelte`)
 - Links: Branding **Entraik | Smart Home Energy**
@@ -31,11 +28,7 @@ Die Anwendung folgt dem geführten End-to-End-Workflow von **Konfiguration & Liv
 ## 2. MongoDB-Datenmodell
 
 - **Datenbank:** `entraik_energyflow` (via `MONGODB_DB_NAME`)
-- **Collections:**
-  - `scenarios` (gespeicherte Anlagen-Szenarien für CRUD)
-  - `energy_samples_raw` (Time-Series-Collection auf `timestamp` mit `metaField: "siteId"`, 30 Tage Retention, Index `{ siteId: 1, timestamp: -1 }`)
-  - `energy_buckets_5m` (5-Minuten-Aggregate in UTC mit Unique-Index `{ siteId: 1, bucketStart: 1 }`: `solarKwAvg`, `consumptionTotalKwAvg`, `batteryKwhAvg`, `batteryKwhLast`, `sampleCount`)
-  - `energy_live_state` (aktiver persistenter Anlagenzustand pro `siteId` mit Unique-Index `{ siteId: 1 }` für Hintergrund-Fortschreibung & Wiederherstellung beim Seitenaufruf)
+- **Collection:** `scenarios` (gespeicherte Anlagen-Szenarien für CRUD – keine laufende 5-Minuten-Telemetrie; die 24h-Saisonverläufe werden verzögerungsfrei on-demand berechnet)
 
 ### Dokumentstruktur (`EnergyScenario`)
 
@@ -46,17 +39,22 @@ export type GridMode = 'balanced' | 'feed_in' | 'grid_import';
 export type BatteryMode = 'idle' | 'charging' | 'discharging' | 'disabled';
 
 export interface ConsumerState {
-	light: boolean;          // 0.3 kW
-	cooking: boolean;        // 2.2 kW
-	washingMachine: boolean; // 1.8 kW
-	evCharging: boolean;     // 11.0 kW (Wallbox)
+	light: boolean;          // 0.3 kW (saisonale Dunkelstunden)
+	cooking: boolean;        // 2.2 kW (true wenn Mittag oder Abend aktiv)
+	cookingLunch: boolean;   // 2.2 kW (12:00–12:45 Uhr)
+	cookingDinner: boolean;  // 2.2 kW (18:00–19:00 Uhr)
+	washingMachine: boolean; // 1.8 kW (13:00–15:00 Uhr)
+	evCharging: boolean;     // 0–11 kW (Wallbox, konfigurierbare 24h-Spanne)
 }
 
 export interface EnergySystemConfig {
-	pvKwp: number;              // 0 – 20 kWp (Default: 10)
-	batteryCapacityKwh: number; // 0 – 20 kWh (Default: 12)
-	batterySocPercent: number;  // 0 – 100 %  (Default: 64)
-	baseLoadKw: number;         // 0 – 5 kW   (Default: 1.2)
+	pvKwp: number;               // 0 – 20 kWp (Default: 10)
+	batteryCapacityKwh: number;  // 0 – 20 kWh (Default: 0)
+	batterySocPercent: number;   // 0 – 100 %  (Default: 64)
+	baseLoadKw: number;          // 0 – 5 kW   (Default: 1.2)
+	evChargingKw: number;        // 0 – 11 kW
+	evChargingStartHour: number; // 0 – 23 Uhr (Default: 18)
+	evChargingEndHour: number;   // 1 – 24 Uhr (Default: 21)
 	consumers: ConsumerState;
 }
 
@@ -126,7 +124,8 @@ Die Berechnungslogik ist **isomorph** (rein funktional, keine DOM- oder DB-Abhä
 
 ### Domänen- & Server-Module
 - `src/lib/energy/types.ts` – Typdefinitionen, Verbraucher-Katalog (`0.3`, `2.2`, `1.8`, `11.0 kW`), Slider-Grenzen & Standardwerte.
-- `src/lib/energy/calculator.ts` – `calculateEnergyFlow(config)` & Formatierungshelfer.
+- `src/lib/energy/calculator.ts` – `calculateEnergyFlow(config, weather)` & Formatierungshelfer.
+- `src/lib/energy/seasonalSimulation.ts` – On-Demand 24h-Saisonsimulation (Winter, Frühling, Sommer, Herbst im 15-Min-Raster inkl. Speicher-Einschwingen & Tages-KPIs).
 - `src/lib/energy/validation.ts` – Gemeinsame Eingabevalidierung für Client & Server.
 - `src/lib/server/db.ts` – MongoDB-Connection-Helper *(bereits erstellt)*.
 - `src/lib/server/scenarios.ts` – MongoDB-CRUD-Repository (`listScenarios`, `getScenarioById`, `createScenario`, `updateScenario`, `deleteScenario`).
@@ -136,7 +135,8 @@ Die Berechnungslogik ist **isomorph** (rein funktional, keine DOM- oder DB-Abhä
 - `WeatherCard.svelte` – Standort- & Wetterkarte (`Zürich, Schweiz`, `Bewölkt · 17°C`, `Aktuelle Solarleistung`).
 - `SystemSliders.svelte` – Karte «Deine Anlage» mit 3 farbcodierten Schiebereglern (PV amber, Batterie grün, Grundverbrauch blau).
 - `EnergyFlowDiagram.svelte` – Interaktives 5-Knoten-Diagramm (PV, Batterie, Haus, Wallbox, Stromnetz) mit dynamischen Pfeilen, Status-Badges und Legende.
-- `ConsumerToggleCard.svelte` – Klickbare Verbraucher-Kachel (`Off`/`On`-Badge, Icon, Name, kW).
+- `ConsumerToggleCard.svelte` – Interaktive Verbraucher-Kacheln (Licht, Kochen Mittag & Abend, Waschmaschine, E-Auto mit kW- und 24h-Zeitspannen-Slider).
+- `SeasonalEnergyCharts.svelte` – Responsives 2×2-Raster (Desktop) / gestapelt (Mobile) mit 24h-Verlaufsdiagrammen für Winter, Frühling, Sommer und Herbst (Solar, Verbrauch Total, Batteriespeicher).
 - `ScenarioSavePanel.svelte` – Eingabeformular für Name, Standort, Status und Beschreibung sowie Speichern-/Aktualisieren-Button.
 - `ScenarioWorkspace.svelte` – Zusammengesetzter Cockpit-Arbeitsbereich (wiederverwendet auf `/`, `/szenarien/neu` und `/szenarien/[id]/bearbeiten`).
 - `ScenarioCard.svelte` – Szenario-Eintrag für `/szenarien` mit Kennzahlen und Aktionen (Laden, Bearbeiten, Löschen).

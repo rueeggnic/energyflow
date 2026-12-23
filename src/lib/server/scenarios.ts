@@ -1,12 +1,13 @@
 import { ObjectId, type Collection, type WithId } from 'mongodb';
 import { getDb } from '#lib/server/db.ts';
 import { calculateEnergyFlow } from '#lib/energy/calculator.ts';
-import type {
-	EnergyFlowSummary,
-	EnergyScenario,
-	EnergySystemConfig,
-	ScenarioInput,
-	ScenarioStatus
+import {
+	DEFAULT_EV_CHARGING_WINDOW,
+	type EnergyFlowSummary,
+	type EnergyScenario,
+	type EnergySystemConfig,
+	type ScenarioInput,
+	type ScenarioStatus
 } from '#lib/energy/types.ts';
 
 const COLLECTION_NAME = 'scenarios';
@@ -35,6 +36,26 @@ function toEnergyScenario(doc: WithId<ScenarioDocument>): EnergyScenario {
 				? 11
 				: 0;
 
+	const rawStart =
+		typeof doc.config.evChargingStartHour === 'number' &&
+		Number.isFinite(doc.config.evChargingStartHour)
+			? Math.min(23, Math.max(0, Math.round(doc.config.evChargingStartHour)))
+			: DEFAULT_EV_CHARGING_WINDOW.startHour;
+	const rawEnd =
+		typeof doc.config.evChargingEndHour === 'number' &&
+		Number.isFinite(doc.config.evChargingEndHour)
+			? Math.min(24, Math.max(rawStart + 1, Math.round(doc.config.evChargingEndHour)))
+			: Math.max(rawStart + 1, DEFAULT_EV_CHARGING_WINDOW.endHour);
+
+	const rawConsumers = doc.config.consumers;
+	const hasSplitCooking =
+		typeof rawConsumers?.cookingLunch === 'boolean' ||
+		typeof rawConsumers?.cookingDinner === 'boolean';
+	const cookingLunch = hasSplitCooking ? Boolean(rawConsumers?.cookingLunch) : false;
+	const cookingDinner = hasSplitCooking
+		? Boolean(rawConsumers?.cookingDinner)
+		: Boolean(rawConsumers?.cooking);
+
 	return {
 		id: doc._id.toHexString(),
 		name: doc.name,
@@ -43,7 +64,17 @@ function toEnergyScenario(doc: WithId<ScenarioDocument>): EnergyScenario {
 		status: doc.status,
 		config: {
 			...doc.config,
-			evChargingKw
+			evChargingKw,
+			evChargingStartHour: rawStart,
+			evChargingEndHour: rawEnd,
+			consumers: {
+				light: Boolean(rawConsumers?.light),
+				cooking: cookingLunch || cookingDinner,
+				cookingLunch,
+				cookingDinner,
+				washingMachine: Boolean(rawConsumers?.washingMachine),
+				evCharging: Boolean(rawConsumers?.evCharging) && evChargingKw > 0
+			}
 		},
 		summary: doc.summary,
 		createdAt: doc.createdAt.toISOString(),

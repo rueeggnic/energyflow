@@ -13,6 +13,8 @@ export interface ConsumerDefinition {
 export interface ConsumerState {
 	light: boolean;
 	cooking: boolean;
+	cookingLunch: boolean;
+	cookingDinner: boolean;
 	washingMachine: boolean;
 	evCharging: boolean;
 }
@@ -66,10 +68,14 @@ export interface EnergySystemConfig {
 	pvKwp: number;
 	batteryCapacityKwh: number;
 	batterySocPercent: number;
-	/** Optionaler exakter Energieinhalt in kWh (verhindert Rundungsdrift im 5-Minuten-Takt) */
+	/** Optionaler exakter Energieinhalt in kWh */
 	batteryStoredKwh?: number;
 	baseLoadKw: number;
 	evChargingKw: number;
+	/** Startstunde der E-Auto-Ladespanne im 24h-Profil (0–23 Uhr) */
+	evChargingStartHour: number;
+	/** Endstunde der E-Auto-Ladespanne im 24h-Profil (1–24 Uhr) */
+	evChargingEndHour: number;
 	consumers: ConsumerState;
 }
 
@@ -119,7 +125,9 @@ export const CONFIG_LIMITS = {
 	batteryCapacityKwh: { min: 0, max: 20, step: 1 },
 	batterySocPercent: { min: 0, max: 100, step: 1 },
 	baseLoadKw: { min: 0, max: 5, step: 0.1 },
-	evChargingKw: { min: 0, max: 11, step: 1 }
+	evChargingKw: { min: 0, max: 11, step: 1 },
+	evChargingStartHour: { min: 0, max: 23, step: 1 },
+	evChargingEndHour: { min: 1, max: 24, step: 1 }
 } as const;
 
 export const MAX_BATTERY_POWER_KW = 5.0;
@@ -156,6 +164,11 @@ export const SCENARIO_STATUS_LABELS: Record<ScenarioStatus, string> = {
 	abgeschlossen: 'Abgeschlossen'
 };
 
+export const DEFAULT_EV_CHARGING_WINDOW = {
+	startHour: 18,
+	endHour: 21
+} as const;
+
 export function createDefaultConfig(): EnergySystemConfig {
 	return {
 		pvKwp: 10,
@@ -163,9 +176,13 @@ export function createDefaultConfig(): EnergySystemConfig {
 		batterySocPercent: 64,
 		baseLoadKw: 1.2,
 		evChargingKw: 0,
+		evChargingStartHour: DEFAULT_EV_CHARGING_WINDOW.startHour,
+		evChargingEndHour: DEFAULT_EV_CHARGING_WINDOW.endHour,
 		consumers: {
 			light: false,
 			cooking: false,
+			cookingLunch: false,
+			cookingDinner: false,
 			washingMachine: false,
 			evCharging: false
 		}

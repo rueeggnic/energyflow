@@ -21,7 +21,7 @@
 		<FeedbackBanner
 			variant="info"
 			title="MongoDB noch nicht konfiguriert"
-			message="Die Live-Simulation funktioniert sofort. Zum Speichern von Szenarien lege bitte lokal eine .env anhand von .env.example mit deiner MONGODB_URI an."
+			message="Die Simulation funktioniert sofort. Zum Speichern von Szenarien lege bitte lokal eine .env anhand von .env.example mit deiner MONGODB_URI an."
 		/>
 	</div>
 {/if}
@@ -31,10 +31,7 @@
 		mode="cockpit"
 		action="?/save"
 		initialScenario={data.scenario}
-		initialLiveState={data.liveState}
 		weather={data.weather}
 		feedback={form}
-		dbConfigured={data.dbConfigured}
-		telemetrySiteId={data.telemetrySiteId}
 	/>
 {/key}
