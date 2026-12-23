@@ -6,8 +6,13 @@
 	import SeasonalEnergyCharts from '#lib/components/SeasonalEnergyCharts.svelte';
 	import SystemSliders from '#lib/components/SystemSliders.svelte';
 	import WeatherCard from '#lib/components/WeatherCard.svelte';
-	import { calculateEnergyFlow } from '#lib/energy/calculator.ts';
-	import { CONSUMER_TIME_WINDOWS } from '#lib/energy/seasonalSimulation.ts';
+	import {
+		CONSUMER_TIME_WINDOWS,
+		extractLiveEnergyFlowFromSeason,
+		getCurrentSeasonKey,
+		simulateAllSeasons,
+		type SeasonKey
+	} from '#lib/energy/seasonalSimulation.ts';
 	import {
 		CONFIG_LIMITS,
 		CONSUMER_CATALOG,
@@ -149,17 +154,19 @@
 		}
 	});
 
-	let summary = $derived(calculateEnergyFlow(config, currentWeather));
+	let selectedSeason = $state<SeasonKey>(getCurrentSeasonKey());
+	let liveNow = $state<Date>(new Date());
 
-	let liveTimeLabel = $derived.by(() => {
-		const timestamp = currentWeather.fetchedAt ? new Date(currentWeather.fetchedAt) : new Date();
-		const formatted = new Intl.DateTimeFormat('de-CH', {
-			hour: '2-digit',
-			minute: '2-digit',
-			timeZone: 'Europe/Zurich'
-		}).format(timestamp);
-		return `Heute, ${formatted} Uhr`;
-	});
+	let seasonalSimulations = $derived(simulateAllSeasons(config, selectedLocation.latitude));
+	let activeSeasonSimulation = $derived(
+		seasonalSimulations.find((sim) => sim.season.key === selectedSeason) ?? seasonalSimulations[0]
+	);
+	let liveSnapshot = $derived(
+		extractLiveEnergyFlowFromSeason(activeSeasonSimulation, config, liveNow)
+	);
+	let summary = $derived(liveSnapshot.summary);
+
+	let liveTimeLabel = $derived(`Heute, ${liveSnapshot.clockLabel} Uhr`);
 
 	function loadStoredLocation(): LocationSelection | null {
 		try {
@@ -262,7 +269,21 @@
 			}
 		}
 
-		// Live-Wetter alle 5 Minuten aktualisieren, damit die aktuelle PV-Anzeige frisch bleibt
+		// Live-Uhrzeit alle 30 Sekunden aktualisieren, damit das Cockpit stets den aktuellen 15-Min-Punkt zeigt
+		const clockTimer = setInterval(() => {
+			if (document.visibilityState === 'visible') {
+				liveNow = new Date();
+			}
+		}, 30_000);
+
+		const onVisibilityChange = () => {
+			if (document.visibilityState === 'visible') {
+				liveNow = new Date();
+			}
+		};
+		document.addEventListener('visibilitychange', onVisibilityChange);
+
+		// Live-Wetter alle 5 Minuten aktualisieren
 		const weatherTimer = setInterval(() => {
 			if (document.visibilityState === 'visible') {
 				void fetchWeatherForLocation(selectedLocation, false);
@@ -270,7 +291,9 @@
 		}, 5 * 60_000);
 
 		return () => {
+			clearInterval(clockTimer);
 			clearInterval(weatherTimer);
+			document.removeEventListener('visibilitychange', onVisibilityChange);
 		};
 	});
 
@@ -422,7 +445,14 @@
 		<div class="space-y-6 lg:col-span-8 xl:col-span-9">
 			<div>
 				<h2 class="mb-4 text-sm font-bold text-slate-800">Interaktives Energie-Cockpit</h2>
-				<EnergyFlowDiagram {config} {summary} />
+				<EnergyFlowDiagram
+					{config}
+					{summary}
+					batterySocPercent={liveSnapshot.batterySocPercent}
+					{selectedSeason}
+					onSelectSeason={(next) => (selectedSeason = next)}
+					liveClockLabel={liveSnapshot.clockLabel}
+				/>
 			</div>
 
 			<div>
@@ -459,6 +489,10 @@
 				{config}
 				latitude={selectedLocation.latitude}
 				location={selectedLocation.label}
+				simulations={seasonalSimulations}
+				{selectedSeason}
+				onSelectSeason={(next) => (selectedSeason = next)}
+				liveHour={liveSnapshot.liveHour}
 			/>
 
 			<ScenarioSavePanel

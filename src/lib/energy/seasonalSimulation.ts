@@ -2,7 +2,10 @@ import {
 	CONFIG_LIMITS,
 	CONSUMER_CATALOG,
 	DEFAULT_EV_CHARGING_WINDOW,
-	type EnergySystemConfig
+	type BatteryMode,
+	type EnergyFlowSummary,
+	type EnergySystemConfig,
+	type GridMode
 } from '#lib/energy/types.ts';
 
 export type SeasonKey = 'winter' | 'spring' | 'summer' | 'autumn';
@@ -72,9 +75,12 @@ export interface SeasonalChartPoint {
 	hour: number;
 	label: string;
 	solarKw: number;
+	houseConsumptionKw: number;
 	consumptionTotalKw: number;
 	evChargerKw: number;
 	batteryKwh: number;
+	batteryPowerKw: number;
+	batteryMode: BatteryMode;
 	gridKw: number;
 }
 
@@ -226,6 +232,7 @@ function stepBatteryInterval(
 ): {
 	nextKwh: number;
 	effectiveBatteryPowerKw: number;
+	batteryMode: BatteryMode;
 	gridKw: number;
 	gridExportKwh: number;
 	gridImportKwh: number;
@@ -245,9 +252,24 @@ function stepBatteryInterval(
 	const gridImportKwh = gridEnergyKwh < 0 ? Math.abs(gridEnergyKwh) : 0;
 
 	const effectiveBatteryPowerKw = dtHours > 0 ? round2(actualBatteryDeltaKwh / dtHours) : 0;
+	const batteryMode: BatteryMode =
+		capacity <= 0
+			? 'disabled'
+			: effectiveBatteryPowerKw > 0.05
+				? 'charging'
+				: effectiveBatteryPowerKw < -0.05
+					? 'discharging'
+					: 'idle';
 	const gridKw = dtHours > 0 ? round2(gridEnergyKwh / dtHours) : 0;
 
-	return { nextKwh, effectiveBatteryPowerKw, gridKw, gridExportKwh, gridImportKwh };
+	return {
+		nextKwh,
+		effectiveBatteryPowerKw,
+		batteryMode,
+		gridKw,
+		gridExportKwh,
+		gridImportKwh
+	};
 }
 
 /**
@@ -295,9 +317,12 @@ export function simulateSeasonalDay(
 			hour,
 			label: formatHourLabel(hour),
 			solarKw,
+			houseConsumptionKw: round2(Math.max(0, totalKw - evKw)),
 			consumptionTotalKw: totalKw,
 			evChargerKw: evKw,
 			batteryKwh: round2(batteryKwh),
+			batteryPowerKw: result.effectiveBatteryPowerKw,
+			batteryMode: result.batteryMode,
 			gridKw: result.gridKw
 		});
 
@@ -323,9 +348,12 @@ export function simulateSeasonalDay(
 		hour: 24,
 		label: '24:00',
 		solarKw: 0,
+		houseConsumptionKw: round2(Math.max(0, midnightConsumption.totalKw - midnightConsumption.evKw)),
 		consumptionTotalKw: midnightConsumption.totalKw,
 		evChargerKw: midnightConsumption.evKw,
 		batteryKwh: round2(batteryKwh),
+		batteryPowerKw: midnightResult.effectiveBatteryPowerKw,
+		batteryMode: midnightResult.batteryMode,
 		gridKw: midnightResult.gridKw
 	});
 
@@ -357,4 +385,121 @@ export function simulateAllSeasons(
 	latitude = 47.3769
 ): SeasonalDaySimulation[] {
 	return SEASONS.map((season) => simulateSeasonalDay(config, season, latitude));
+}
+
+/**
+ * Bestimmt die aktuelle meteorologische Jahreszeit für ein Datum (Standard: jetzt).
+ */
+export function getCurrentSeasonKey(date: Date = new Date()): SeasonKey {
+	const month = date.getMonth() + 1; // 1..12
+	if (month === 12 || month <= 2) return 'winter';
+	if (month >= 3 && month <= 5) return 'spring';
+	if (month >= 6 && month <= 8) return 'summer';
+	return 'autumn';
+}
+
+/**
+ * Ermittelt Stunde und Minute in der Schweizer Zeitzone (Europe/Zurich).
+ */
+export function getZurichClockTime(date: Date = new Date()): {
+	hour: number;
+	minute: number;
+	decimalHour: number;
+	formatted: string;
+} {
+	const parts = new Intl.DateTimeFormat('de-CH', {
+		hour: '2-digit',
+		minute: '2-digit',
+		hour12: false,
+		timeZone: 'Europe/Zurich'
+	}).formatToParts(date);
+
+	const rawHour = Number(parts.find((p) => p.type === 'hour')?.value ?? date.getHours());
+	const rawMinute = Number(parts.find((p) => p.type === 'minute')?.value ?? date.getMinutes());
+	const hour = Number.isFinite(rawHour) ? rawHour % 24 : 0;
+	const minute = Number.isFinite(rawMinute) ? Math.min(59, Math.max(0, rawMinute)) : 0;
+
+	return {
+		hour,
+		minute,
+		decimalHour: hour + minute / 60,
+		formatted: `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`
+	};
+}
+
+export interface LiveSeasonalSnapshot {
+	summary: EnergyFlowSummary;
+	batterySocPercent: number;
+	point: SeasonalChartPoint;
+	liveHour: number;
+	clockLabel: string;
+}
+
+/**
+ * Greift aus einer berechneten 24h-Saison-Simulation den exakten 15-Minuten-Zustand
+ * für die aktuelle Live-Uhrzeit (Europe/Zurich) ab und baut daraus das EnergyFlowSummary
+ * für das obere Energie-Cockpit.
+ */
+export function extractLiveEnergyFlowFromSeason(
+	simulation: SeasonalDaySimulation,
+	config: EnergySystemConfig,
+	now: Date = new Date()
+): LiveSeasonalSnapshot {
+	const clock = getZurichClockTime(now);
+	const totalMinutes = clock.hour * 60 + clock.minute;
+	const slotIndex = Math.min(
+		STEPS_PER_DAY - 1,
+		Math.max(0, Math.floor(totalMinutes / STEP_MINUTES))
+	);
+	const point = simulation.points[slotIndex] ?? simulation.points[0];
+
+	const solarKw = round1(point.solarKw);
+	const houseConsumptionKw = round1(point.houseConsumptionKw);
+	const wallboxKw = round1(point.evChargerKw);
+	const totalConsumptionKw = round1(point.consumptionTotalKw);
+	const consumersKw = round1(Math.max(0, totalConsumptionKw - Math.max(0, config.baseLoadKw)));
+
+	const capacity = Math.max(0, config.batteryCapacityKwh);
+	const batteryStoredKwh = round1(point.batteryKwh);
+	const batterySocPercent =
+		capacity <= 0 ? 0 : Math.min(100, Math.max(0, Math.round((point.batteryKwh / capacity) * 100)));
+	const batteryPowerKw = round1(point.batteryPowerKw);
+	const batteryMode: BatteryMode = capacity <= 0 ? 'disabled' : point.batteryMode;
+
+	const gridPowerKw = round1(point.gridKw);
+	let gridMode: GridMode = 'balanced';
+	if (gridPowerKw > 0.05) {
+		gridMode = 'feed_in';
+	} else if (gridPowerKw < -0.05) {
+		gridMode = 'grid_import';
+	}
+
+	const gridImportKw = gridMode === 'grid_import' ? Math.abs(gridPowerKw) : 0;
+	const autarkyPercent =
+		totalConsumptionKw <= 0
+			? 100
+			: Math.max(
+					0,
+					Math.min(100, Math.round(((totalConsumptionKw - gridImportKw) / totalConsumptionKw) * 100))
+				);
+
+	return {
+		summary: {
+			solarKw,
+			consumersKw,
+			houseConsumptionKw,
+			wallboxKw,
+			totalConsumptionKw,
+			batteryStoredKwh,
+			batteryPowerKw,
+			batteryMode,
+			gridPowerKw,
+			gridMode,
+			autarkyPercent
+		},
+		batterySocPercent,
+		point,
+		liveHour: clock.decimalHour,
+		clockLabel: clock.formatted
+	};
 }

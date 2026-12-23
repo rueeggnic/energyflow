@@ -2,7 +2,8 @@
 	import {
 		simulateAllSeasons,
 		type SeasonKey,
-		type SeasonalChartPoint
+		type SeasonalChartPoint,
+		type SeasonalDaySimulation
 	} from '#lib/energy/seasonalSimulation.ts';
 	import type { EnergySystemConfig } from '#lib/energy/types.ts';
 
@@ -10,9 +11,21 @@
 		config: EnergySystemConfig;
 		latitude?: number;
 		location?: string;
+		simulations?: SeasonalDaySimulation[];
+		selectedSeason?: SeasonKey;
+		onSelectSeason?: (season: SeasonKey) => void;
+		liveHour?: number;
 	}
 
-	let { config, latitude = 47.3769, location = 'Zürich, Schweiz' }: Props = $props();
+	let {
+		config,
+		latitude = 47.3769,
+		location = 'Zürich, Schweiz',
+		simulations,
+		selectedSeason,
+		onSelectSeason,
+		liveHour
+	}: Props = $props();
 
 	const SVG_WIDTH = 460;
 	const SVG_HEIGHT = 230;
@@ -49,7 +62,10 @@
 		return Math.ceil(nice * magnitude * 10) / 10;
 	}
 
-	let seasonalSimulations = $derived(simulateAllSeasons(config, latitude));
+	let seasonalSimulations = $derived(simulations ?? simulateAllSeasons(config, latitude));
+	let liveX = $derived(
+		typeof liveHour === 'number' && Number.isFinite(liveHour) ? xForHour(liveHour) : null
+	);
 
 	// Einheitliche Y-Achsen-Skalierung über alle 4 Saisons für direkten visuellen Vergleich
 	let sharedAxes = $derived.by(() => {
@@ -231,7 +247,13 @@
 					: null}
 			{@const tooltipOnLeft = activePoint ? activePoint.x > PAD_LEFT + PLOT_W * 0.56 : false}
 
-			<article class="flex flex-col rounded-2xl border border-slate-200/80 bg-[#f7f9fb] p-3.5 sm:p-4">
+			{@const isSelectedSeason = selectedSeason === season.key}
+
+			<article
+				class="flex flex-col rounded-2xl border p-3.5 transition-colors sm:p-4 {isSelectedSeason
+					? 'border-emerald-300 bg-emerald-50/25 ring-1 ring-emerald-200'
+					: 'border-slate-200/80 bg-[#f7f9fb]'}"
+			>
 				<!-- Saison-Titel & Autarkie-Badge -->
 				<div class="flex items-start justify-between gap-2">
 					<div class="flex items-center gap-2">
@@ -276,7 +298,26 @@
 						</div>
 
 						<div>
-							<h3 class="text-sm font-bold text-slate-900">{season.label}</h3>
+							<div class="flex flex-wrap items-center gap-1.5">
+								{#if onSelectSeason}
+									<button
+										type="button"
+										onclick={() => onSelectSeason(season.key)}
+										class="text-left text-sm font-bold text-slate-900 transition-colors hover:text-emerald-700"
+									>
+										{season.label}
+									</button>
+								{:else}
+									<h3 class="text-sm font-bold text-slate-900">{season.label}</h3>
+								{/if}
+								{#if isSelectedSeason}
+									<span
+										class="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-semibold text-emerald-800"
+									>
+										Im Cockpit
+									</span>
+								{/if}
+							</div>
 							<p class="text-[11px] text-slate-500">{season.subtitle}</p>
 						</div>
 					</div>
@@ -438,6 +479,23 @@
 								stroke-linecap="round"
 								stroke-linejoin="round"
 							/>
+						{/if}
+
+						<!-- Live-Uhrzeit-Markierung ("Jetzt") -->
+						{#if liveX !== null}
+							<line
+								x1={liveX}
+								y1={PAD_TOP}
+								x2={liveX}
+								y2={PAD_TOP + PLOT_H}
+								stroke={isSelectedSeason ? '#059669' : '#94a3b8'}
+								stroke-width={isSelectedSeason ? '1.6' : '1.1'}
+								stroke-dasharray="2 2"
+								opacity={isSelectedSeason ? '0.9' : '0.55'}
+							/>
+							{#if isSelectedSeason}
+								<circle cx={liveX} cy={PAD_TOP} r="3" fill="#059669" />
+							{/if}
 						{/if}
 
 						<!-- Hover-Fadenkreuz & Marker -->

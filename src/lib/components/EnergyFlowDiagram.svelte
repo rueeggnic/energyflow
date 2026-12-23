@@ -1,22 +1,34 @@
 <script lang="ts">
 	import { formatBatteryStatus, formatGridLabel } from '#lib/energy/calculator.ts';
-	import {
-		BATTERY_DISCHARGE_EFFICIENCY,
-		type EnergyFlowSummary,
-		type EnergySystemConfig
-	} from '#lib/energy/types.ts';
+	import { SEASONS, type SeasonKey } from '#lib/energy/seasonalSimulation.ts';
+	import type { EnergyFlowSummary, EnergySystemConfig } from '#lib/energy/types.ts';
 
 	interface Props {
 		config: EnergySystemConfig;
 		summary: EnergyFlowSummary;
+		batterySocPercent?: number;
+		selectedSeason?: SeasonKey;
+		onSelectSeason?: (season: SeasonKey) => void;
+		liveClockLabel?: string;
 	}
 
-	let { config, summary }: Props = $props();
+	let {
+		config,
+		summary,
+		batterySocPercent,
+		selectedSeason,
+		onSelectSeason,
+		liveClockLabel
+	}: Props = $props();
+
+	let displayedBatterySoc = $derived(
+		typeof batterySocPercent === 'number' ? batterySocPercent : config.batterySocPercent
+	);
 
 	let batteryStatusText = $derived(
 		summary.batteryMode === 'disabled'
 			? 'Kein Speicher aktiv'
-			: `${config.batterySocPercent}% · ${formatBatteryStatus(summary.batteryMode)} · η = ${BATTERY_DISCHARGE_EFFICIENCY}`
+			: `${displayedBatterySoc}% · ${formatBatteryStatus(summary.batteryMode)}`
 	);
 
 	let gridStatusLabel = $derived(formatGridLabel(summary.gridMode));
@@ -27,11 +39,37 @@
 </script>
 
 <section class="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-xs sm:p-6">
-	<div class="flex flex-wrap items-center justify-between gap-2">
-		<h3 class="text-base font-bold tracking-tight text-slate-900">So fliesst deine Energie</h3>
-		<span class="rounded-full bg-slate-100 px-3 py-1 text-xs font-medium text-slate-600">
-			Autarkie: <strong class="text-slate-900">{summary.autarkyPercent}%</strong>
-		</span>
+	<div class="flex flex-wrap items-center justify-between gap-3">
+		<div>
+			<h3 class="text-base font-bold tracking-tight text-slate-900">So fliesst deine Energie</h3>
+			{#if liveClockLabel}
+				<p class="mt-0.5 text-[11px] text-slate-500">
+					Live-Stand aus dem Saison-Verlauf · {liveClockLabel} Uhr
+				</p>
+			{/if}
+		</div>
+
+		{#if selectedSeason && onSelectSeason}
+			<div
+				class="inline-flex rounded-xl border border-slate-200 bg-slate-50 p-0.5"
+				role="group"
+				aria-label="Jahreszeit für Live-Cockpit wählen"
+			>
+				{#each SEASONS as season (season.key)}
+					<button
+						type="button"
+						onclick={() => onSelectSeason(season.key)}
+						aria-pressed={selectedSeason === season.key}
+						class="rounded-lg px-2.5 py-1 text-xs font-semibold transition-colors {selectedSeason ===
+						season.key
+							? 'bg-white text-slate-900 shadow-xs'
+							: 'text-slate-500 hover:text-slate-800'}"
+					>
+						{season.label}
+					</button>
+				{/each}
+			</div>
+		{/if}
 	</div>
 
 	<div class="mt-4 rounded-2xl bg-[#f7f9fb] p-4 sm:p-6">
