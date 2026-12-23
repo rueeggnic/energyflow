@@ -119,8 +119,13 @@ Eigenheimbesitzende und Interessierte an Photovoltaik-, Batteriespeicher- und E-
     - [`/api/health`](./src/routes/api/health/+server.ts) (JSON-Health-Check für MongoDB)
     - [`/api/weather`](./src/routes/api/weather/+server.ts) (Live-Wetter- & Globalstrahlungs-Endpunkt nach Koordinaten oder Ortsname)
     - [`/api/geocoding`](./src/routes/api/geocoding/+server.ts) (Standort- & PLZ-Suche für Autocomplete via Open-Meteo Geocoding)
-  - **Wiederverwendbare Komponenten (`src/lib/components/`):** `AppHeader.svelte`, `WeatherCard.svelte`, `SystemSliders.svelte`, `EnergyFlowDiagram.svelte`, `ConsumerToggleCard.svelte`, `ScenarioSavePanel.svelte`, `ScenarioWorkspace.svelte`, `ScenarioCard.svelte`, `FeedbackBanner.svelte`, `ToastNotification.svelte`.
-  - **Domänenlogik (`src/lib/energy/`):** `types.ts`, `calculator.ts` (isomorphe Energiefluss- & strahlungsbasierte PV-Berechnung), `validation.ts` (Client-/Server-Validierung & Plausibilitätshinweise).
+    - [`/api/telemetry/ingest`](./src/routes/api/telemetry/ingest/+server.ts) (`POST`: Validierung, Raw-Snapshot in `energy_samples_raw`, atomares 5-Minuten-Bucket-Upsert & Aktualisierung von `energy_live_state`)
+    - [`/api/telemetry/latest`](./src/routes/api/telemetry/latest/+server.ts) (`GET`: Aktuellster Live-Messwert, `energy_live_state` & MongoDB-Sync-Status)
+    - [`/api/telemetry/series`](./src/routes/api/telemetry/series/+server.ts) (`GET`: 5-Minuten-Zeitreihe für `range=6h|24h|7d&interval=5m`)
+    - [`/api/telemetry/tick`](./src/routes/api/telemetry/tick/+server.ts) (`POST`: Serverseitiger Hintergrund-Tick inkl. Live-Wetter & zeitlicher Batterie-Fortschreibung, getriggert lokal per Collector und auf Netlify per Scheduled Function [`netlify/functions/telemetry-tick.mts`](./netlify/functions/telemetry-tick.mts))
+    - [`/api/telemetry/reset`](./src/routes/api/telemetry/reset/+server.ts) (`POST`: Bestätigter Daten-Reset bei Änderung von PV-Leistung oder Standort)
+  - **Wiederverwendbare Komponenten (`src/lib/components/`):** `AppHeader.svelte`, `WeatherCard.svelte`, `SystemSliders.svelte`, `EnergyFlowDiagram.svelte`, `ConsumerToggleCard.svelte`, `EnergyHistoryChart.svelte`, `ConfirmResetModal.svelte`, `ScenarioSavePanel.svelte`, `ScenarioWorkspace.svelte`, `ScenarioCard.svelte`, `FeedbackBanner.svelte`, `ToastNotification.svelte`.
+  - **Domänenlogik (`src/lib/energy/`):** `types.ts`, `calculator.ts` (isomorphe Energiefluss- & strahlungsbasierte PV-Berechnung), `validation.ts` (Client-/Server-Validierung & Plausibilitätshinweise), `telemetry.ts` (Telemetrie-Schema, Validierung, UTC-5-Min-Bucketing & `Europe/Zurich`-Formatierung).
 - **Daten & Schnittstellen:**
   - Server-only MongoDB-Client mit Connection-Caching in [`src/lib/server/db.ts`](./src/lib/server/db.ts), CRUD-Repository in [`src/lib/server/scenarios.ts`](./src/lib/server/scenarios.ts) sowie Open-Meteo Wetter-/Geocoding-Service in [`src/lib/server/weather.ts`](./src/lib/server/weather.ts).
   - Typsichere Umgebungsvariablen gemäss SvelteKit-3-Standard in [`src/env.ts`](./src/env.ts) (`defineEnvVars` -> `$app/env/private`).
@@ -187,6 +192,43 @@ Eigenheimbesitzende und Interessierte an Photovoltaik-, Batteriespeicher- und E-
   - Interaktive Inline-Bearbeitung mit debounced Autocomplete, Tastatursteuerung (`↑`/`↓`/`Enter`/`Esc`), dezenter Fehleranzeige bei unbekanntem Ort (ohne bestehende Wetterdaten zu überschreiben) und Strahlungs-/Nachtanzeige in [`src/lib/components/WeatherCard.svelte`](./src/lib/components/WeatherCard.svelte).
   - `localStorage`-Persistenz (`entraik_selected_location`, Fallback `Zürich, Schweiz`), sofortiges Wetter-/PV-Update und koordinatenbasierter Refresh in [`src/lib/components/ScenarioWorkspace.svelte`](./src/lib/components/ScenarioWorkspace.svelte).
 - **Nachweise:** Relevante Codestellen siehe [`api/geocoding/+server.ts`](./src/routes/api/geocoding/+server.ts), [`weather.ts`](./src/lib/server/weather.ts), [`calculator.ts`](./src/lib/energy/calculator.ts), [`WeatherCard.svelte`](./src/lib/components/WeatherCard.svelte) und [`ScenarioWorkspace.svelte`](./src/lib/components/ScenarioWorkspace.svelte); Live-Verifikation über `/api/geocoding?q=Bern` und `/api/weather?lat=...&lon=...`.
+- **Bezug zur Evaluation:** Nein.
+
+#### 4.1.3 Persistente Live-Telemetrie, 5-Minuten-Aggregation & historischer Zeitreihen-Chart (MongoDB)
+- **Beschreibung & Nutzen:** Das Cockpit zeichnet Live-Snapshots (`solarKw`, `consumptionTotalKw`, `batteryKwh` inkl. Kontextfeldern wie `evChargerKw`, `gridKw`, `gridImportKw`, `autarkyPct`, `pvKwp`, `batteryCapacityKwh`, `location`) dauerhaft in MongoDB auf, aggregiert sie serverseitig in 5-Minuten-Buckets (UTC) und visualisiert den Verlauf unterhalb der Verbrauchersteuerung im Chart **«Verlauf (5-Minuten-Intervalle)»** (Anzeige in `Europe/Zurich`) mit zwei Y-Achsen (`kW` links für Solarertrag & Gesamtverbrauch, `kWh` rechts für Batteriespeicher), Zeitraum-Umschalter (`6h`, `24h`, `7d`), Tooltip inkl. `sampleCount`, Live-Sync-Badge sowie automatischem 60-Sekunden-Refresh und 5-Minuten-Rollover.
+- **Benötigte Umgebungsvariablen (server-only in `.env` bzw. Netlify Environment Variables):**
+  - `MONGODB_URI` *(Pflicht)* – MongoDB-Verbindungszeichenfolge (wird ausschliesslich serverseitig über [`src/env.ts`](./src/env.ts) / `$app/env/private` geladen, niemals im Frontend).
+  - `MONGODB_DB_NAME` *(Optional, Default: `entraik_energyflow`)* – Ziel-Datenbank.
+  - `TELEMETRY_DEFAULT_SITE_ID` *(Optional, Default: `demo-zurich`)* – Standard-`siteId` für Live-Snapshots und Zeitreihen.
+  - `TELEMETRY_COLLECTOR_ENABLED` *(Optional)* – Steuert den lokalen Hintergrund-Collector (`true` lokal als Standard; auf Netlify übernimmt automatisch die Scheduled Function [`netlify/functions/telemetry-tick.mts`](./netlify/functions/telemetry-tick.mts) alle 5 Minuten).
+  - `TELEMETRY_CRON_SECRET` *(Optional)* – Bearer-Secret zum Absichern von `POST /api/telemetry/tick` (wird von der Netlify Scheduled Function automatisch mitgesendet, falls gesetzt).
+- **Hintergrundbetrieb & Reset-Logik:**
+  - Die Collection `energy_live_state` speichert die aktive Anlagenkonfiguration (inkl. Verbraucher, Grundlast, Batterieladestand, PV-Grösse und Standort) dauerhaft in MongoDB.
+  - Auch ohne geöffneten Browser schreibt `runTelemetryTick()` (strikt synchron zum 5-Minuten-Raster `:00, :05, :10, …`, lokal via Collector und auf Netlify via Scheduled Function) die Zeit live weiter: aktuelles Open-Meteo-Wetter wird abgefragt, die Batterie nimmt überschüssigen Strom auf (`+P · 5/60 h`) und gibt ihn bei Defizit mit Wirkungsgrad **η = 0.9** bis `0 %` (`0.0 kWh`) wieder ab (`-P_abgabe / 0.9 · 5/60 h`), und der 5-Minuten-Bucket wird aktualisiert.
+  - **Verbraucheränderungen** (Grundlast, Verbraucher-Kacheln, Wallbox-kW) laufen nahtlos ohne Datenverlust mit dem neuen Verbrauchswert weiter.
+  - **Änderungen an Solarleistung (PV) oder Standort (`location`)** öffnen im Live-Cockpit zuerst einen Bestätigungsdialog ([`ConfirmResetModal.svelte`](./src/lib/components/ConfirmResetModal.svelte)); nach Bestätigung setzt `POST /api/telemetry/reset` `energy_samples_raw` und `energy_buckets_5m` zurück und startet die Aufzeichnung mit der neuen Anlage/Location neu.
+- **MongoDB-Collections & Index-Setup (automatisch & idempotent beim ersten Zugriff via [`src/lib/server/telemetry.ts`](./src/lib/server/telemetry.ts)):**
+  - `energy_samples_raw`: MongoDB Time-Series-Collection (`timeField: "timestamp"`, `metaField: "siteId"`, `granularity: "minutes"`, 30 Tage TTL) + Index `{ siteId: 1, timestamp: -1 }`.
+  - `energy_buckets_5m`: Aggregierte 5-Minuten-Intervalle (UTC `bucketStart` auf `:00, :05, :10, ...` gerundet) mit **Unique-Index** `{ siteId: 1, bucketStart: 1 }`.
+  - `energy_live_state`: Aktiver persistenter Anlagenzustand pro `siteId` mit **Unique-Index** `{ siteId: 1 }`.
+  - Optionales manuelles Index-Setup (falls vorab in `mongosh` gewünscht):
+    ```js
+    db.createCollection('energy_samples_raw', {
+      timeseries: { timeField: 'timestamp', metaField: 'siteId', granularity: 'minutes' },
+      expireAfterSeconds: 2592000
+    });
+    db.energy_samples_raw.createIndex({ siteId: 1, timestamp: -1 });
+    db.energy_buckets_5m.createIndex({ siteId: 1, bucketStart: 1 }, { unique: true });
+    db.energy_live_state.createIndex({ siteId: 1 }, { unique: true });
+    ```
+- **Lokaler Testablauf:**
+  1. `.env` anhand von `.env.example` befüllen und Entwicklungsserver starten (`npm run dev`).
+  2. Cockpit unter `http://localhost:5173/` öffnen, Regler/Verbraucher verstellen und prüfen, dass das Badge **`Live · MongoDB`** aktualisiert wird und im Chart *«Verlauf (5-Minuten-Intervalle)»* der aktuelle 5-Minuten-Bucket erscheint.
+  3. API-Endpunkte direkt testen:
+     - `POST /api/telemetry/ingest` (JSON mit `solarKw`, `consumptionTotalKw`, `batteryKwh`) -> schreibt Raw-Sample + 5-Min-Bucket.
+     - `GET /api/telemetry/latest` -> liefert den aktuellsten Snapshot inkl. `syncedAt`.
+     - `GET /api/telemetry/series?range=24h&interval=5m` -> liefert die nach `bucketStart` sortierten 5-Minuten-Buckets.
+- **Umsetzung:** [`src/lib/energy/telemetry.ts`](./src/lib/energy/telemetry.ts), [`src/lib/server/telemetry.ts`](./src/lib/server/telemetry.ts), [`src/lib/server/telemetryCollector.ts`](./src/lib/server/telemetryCollector.ts), [`src/hooks.server.ts`](./src/hooks.server.ts), [`src/routes/api/telemetry/*`](./src/routes/api/telemetry/ingest/+server.ts), [`src/lib/components/EnergyHistoryChart.svelte`](./src/lib/components/EnergyHistoryChart.svelte) und [`src/lib/components/ScenarioWorkspace.svelte`](./src/lib/components/ScenarioWorkspace.svelte).
 - **Bezug zur Evaluation:** Nein.
 
 ---

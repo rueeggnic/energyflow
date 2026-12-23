@@ -1,6 +1,10 @@
 <script lang="ts">
 	import { formatBatteryStatus, formatGridLabel } from '#lib/energy/calculator.ts';
-	import type { EnergyFlowSummary, EnergySystemConfig } from '#lib/energy/types.ts';
+	import {
+		BATTERY_DISCHARGE_EFFICIENCY,
+		type EnergyFlowSummary,
+		type EnergySystemConfig
+	} from '#lib/energy/types.ts';
 
 	interface Props {
 		config: EnergySystemConfig;
@@ -12,7 +16,7 @@
 	let batteryStatusText = $derived(
 		summary.batteryMode === 'disabled'
 			? 'Kein Speicher aktiv'
-			: `${config.batterySocPercent}% · ${formatBatteryStatus(summary.batteryMode)}`
+			: `${config.batterySocPercent}% · ${formatBatteryStatus(summary.batteryMode)} · η = ${BATTERY_DISCHARGE_EFFICIENCY}`
 	);
 
 	let gridStatusLabel = $derived(formatGridLabel(summary.gridMode));

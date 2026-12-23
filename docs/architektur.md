@@ -15,6 +15,11 @@ Die Anwendung folgt dem geführten End-to-End-Workflow von **Konfiguration & Liv
 | `/szenarien/neu` | **Neues Szenario erfassen** & vor dem Speichern simulieren | Initialisiert sauberen Erfassungsmodus | Parameter wählen, Name/Notiz/Status setzen, in MongoDB anlegen (`?/create`) |
 | `/szenarien/[id]/bearbeiten` | **Bestehendes Szenario bearbeiten** | Lädt Szenario per `ObjectId` (404 bei ungültiger/unbekannter ID) | Werte anpassen, Status aktualisieren (z. B. `abgeschlossen`), speichern (`?/update`) |
 | `/api/health` | **Technischer Health-Check** (aus Schritt 1) | `pingDatabase()` | Prüft MongoDB-Konfiguration und Erreichbarkeit |
+| `/api/telemetry/ingest` | **Live-Telemetrie-Ingest** (`POST`) | `ingestTelemetrySample()` | Validiert Live-Snapshot, schreibt in `energy_samples_raw` und aktualisiert `energy_buckets_5m` atomar |
+| `/api/telemetry/latest` | **Aktuellster Telemetrie-Stand** (`GET`) | `getLatestTelemetry()` | Liefert letzten Snapshot & MongoDB-Sync-Status für das Cockpit |
+| `/api/telemetry/series` | **5-Minuten-Zeitreihe** (`GET`) | `getTelemetrySeries()` | Liefert sortierte 5-Minuten-Buckets für `range=6h\|24h\|7d&interval=5m` |
+| `/api/telemetry/tick` | **Hintergrund-Tick** (`POST`) | `runTelemetryTick()` | Schreibt Live-Wetter & Batterie-SoC über $\Delta t$ fort (auch ohne offenen Browser; genutzt von Collector & Netlify Scheduled Function) |
+| `/api/telemetry/reset` | **Verlaufs-Reset** (`POST`) | `resetTelemetryForSite()` | Setzt `energy_samples_raw` & `energy_buckets_5m` nach Bestätigung bei PV- oder Standortänderung zurück |
 
 ### Globale Navigation (`+layout.svelte` / `AppHeader.svelte`)
 - Links: Branding **Entraik | Smart Home Energy**
@@ -26,7 +31,11 @@ Die Anwendung folgt dem geführten End-to-End-Workflow von **Konfiguration & Liv
 ## 2. MongoDB-Datenmodell
 
 - **Datenbank:** `entraik_energyflow` (via `MONGODB_DB_NAME`)
-- **Collection:** `scenarios`
+- **Collections:**
+  - `scenarios` (gespeicherte Anlagen-Szenarien für CRUD)
+  - `energy_samples_raw` (Time-Series-Collection auf `timestamp` mit `metaField: "siteId"`, 30 Tage Retention, Index `{ siteId: 1, timestamp: -1 }`)
+  - `energy_buckets_5m` (5-Minuten-Aggregate in UTC mit Unique-Index `{ siteId: 1, bucketStart: 1 }`: `solarKwAvg`, `consumptionTotalKwAvg`, `batteryKwhAvg`, `batteryKwhLast`, `sampleCount`)
+  - `energy_live_state` (aktiver persistenter Anlagenzustand pro `siteId` mit Unique-Index `{ siteId: 1 }` für Hintergrund-Fortschreibung & Wiederherstellung beim Seitenaufruf)
 
 ### Dokumentstruktur (`EnergyScenario`)
 
@@ -99,10 +108,10 @@ Die Berechnungslogik ist **isomorph** (rein funktional, keine DOM- oder DB-Abhä
    - `householdConsumersKw = (light ? 0.3 : 0) + (cooking ? 2.2 : 0) + (washingMachine ? 1.8 : 0)`
    - `houseConsumptionKw = round1(baseLoadKw + householdConsumersKw)`
    - `totalConsumptionKw = round1(houseConsumptionKw + wallboxKw)`
-3. **Batteriefluss (`MAX_BATTERY_POWER_KW = 5.0`):**
+3. **Batteriefluss & 5-Minuten-Fortschreibung (`MAX_BATTERY_POWER_KW = 5.0`, Wirkungsgrad $\eta = 0.9$, Entladung bis `0%`):**
    - Ist `batteryCapacityKwh <= 0`: `batteryMode = 'disabled'`, `batteryPowerKw = 0`.
-   - Bei **Überschuss** (`net = solarKw - totalConsumptionKw > 0`) und `batterySocPercent < 100`: Batterie lädt bis `min(net, MAX_BATTERY_POWER_KW)` (`batteryMode = 'charging'`).
-   - Bei **Defizit** (`net < 0`) und `batterySocPercent > 5`: Batterie entlädt bis `min(|net|, MAX_BATTERY_POWER_KW)` (`batteryMode = 'discharging'`, negativer Wert).
+   - Bei **Überschuss** (`net = solarKw - totalConsumptionKw > 0`) und freier Kapazität: Batterie nimmt bis `min(net, MAX_BATTERY_POWER_KW)` auf (`batteryMode = 'charging'`). Im 5-Minuten-Schritt (`stepBattery5Minutes`): $\Delta E = +\min(P_{\text{net}}, 5.0) \cdot \frac{5}{60}\text{ h}$.
+   - Bei **Defizit** (`net < 0`) und `batteryStoredKwh > 0`: Batterie liefert bis `min(|net|, MAX_BATTERY_POWER_KW)` ans Haus (`batteryMode = 'discharging'`) mit Wirkungsgrad $\eta = 0.9$ bis `0.0 kWh` (`0%`). Im 5-Minuten-Schritt wird intern $\Delta E = -\frac{P_{\text{abgabe}}}{0.9} \cdot \frac{5}{60}\text{ h}$ aus dem Speicher entnommen.
    - Sonst: `batteryMode = 'idle'`, `batteryPowerKw = 0`.
 4. **Netzbilanz:**
    - `gridPowerKw = round1(solarKw - totalConsumptionKw - batteryPowerKw)`

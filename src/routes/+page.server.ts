@@ -3,18 +3,40 @@ import type { Actions, PageServerLoad } from './$types';
 import { parseAndValidateScenarioForm } from '#lib/energy/validation.ts';
 import { DatabaseConfigurationError, isDatabaseConfigured } from '#lib/server/db.ts';
 import { createScenario, getScenarioById } from '#lib/server/scenarios.ts';
+import { getDefaultSiteId, getLiveState } from '#lib/server/telemetry.ts';
 import { getCurrentWeather } from '#lib/server/weather.ts';
 
 export const load: PageServerLoad = async ({ url }) => {
 	const scenarioId = url.searchParams.get('szenario')?.trim();
+	const telemetrySiteId = getDefaultSiteId();
+	const dbConfigured = isDatabaseConfigured();
 
 	if (!scenarioId) {
-		const weather = await getCurrentWeather();
+		let liveState = null;
+		if (dbConfigured) {
+			try {
+				liveState = await getLiveState(telemetrySiteId);
+			} catch {
+				// Fallback auf lokale Defaults, falls MongoDB kurzzeitig nicht erreichbar ist
+				liveState = null;
+			}
+		}
+
+		const weather = liveState
+			? await getCurrentWeather({
+					label: liveState.location,
+					latitude: liveState.latitude,
+					longitude: liveState.longitude
+				})
+			: await getCurrentWeather();
+
 		return {
 			scenario: null,
+			liveState,
 			weather,
 			loadError: null,
-			dbConfigured: isDatabaseConfigured()
+			dbConfigured,
+			telemetrySiteId
 		};
 	}
 
@@ -25,17 +47,21 @@ export const load: PageServerLoad = async ({ url }) => {
 		if (!scenario) {
 			return {
 				scenario: null,
+				liveState: null,
 				weather,
 				loadError: 'Das angeforderte Szenario wurde in MongoDB nicht gefunden.',
-				dbConfigured: isDatabaseConfigured()
+				dbConfigured,
+				telemetrySiteId
 			};
 		}
 
 		return {
 			scenario,
+			liveState: null,
 			weather,
 			loadError: null,
-			dbConfigured: true
+			dbConfigured: true,
+			telemetrySiteId
 		};
 	} catch (err) {
 		const weather = await getCurrentWeather();
@@ -45,9 +71,11 @@ export const load: PageServerLoad = async ({ url }) => {
 				: 'Szenario konnte nicht aus MongoDB geladen werden.';
 		return {
 			scenario: null,
+			liveState: null,
 			weather,
 			loadError: message,
-			dbConfigured: isDatabaseConfigured()
+			dbConfigured,
+			telemetrySiteId
 		};
 	}
 };

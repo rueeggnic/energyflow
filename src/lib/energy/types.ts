@@ -66,6 +66,8 @@ export interface EnergySystemConfig {
 	pvKwp: number;
 	batteryCapacityKwh: number;
 	batterySocPercent: number;
+	/** Optionaler exakter Energieinhalt in kWh (verhindert Rundungsdrift im 5-Minuten-Takt) */
+	batteryStoredKwh?: number;
 	baseLoadKw: number;
 	evChargingKw: number;
 	consumers: ConsumerState;
@@ -121,6 +123,10 @@ export const CONFIG_LIMITS = {
 } as const;
 
 export const MAX_BATTERY_POWER_KW = 5.0;
+/** Wirkungsgrad (η) bei der Energieabgabe aus dem Batteriespeicher */
+export const BATTERY_DISCHARGE_EFFICIENCY = 0.9;
+/** Minimaler Ladezustand in Prozent (Entladung bis 0 % / 0.0 kWh) */
+export const MIN_BATTERY_SOC_PERCENT = 0;
 
 export const DEFAULT_LOCATION: LocationSelection = {
 	label: 'Zürich, Schweiz',

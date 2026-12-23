@@ -77,6 +77,24 @@
   - Wahl von Open-Meteo (CC-BY 4.0, kein API-Key nötig -> direkt lauffähig auf Netlify ohne zusätzliche Secrets).
   - Striktes Beibehalten von `solarYieldFactor = 0.22` gemäss User-Vorgabe, während reale Wettermetadaten (`temperatureC`, `conditionLabel`, `cloudCoverPercent`, `weatherCode`) bereits im `WeatherProfile` vorliegen.
 
+### Erweiterung – Persistente Live-Telemetrie, 5-Minuten-Aggregation & Verlaufs-Chart (2026-12-21)
+- **Anlass / Ziel:** Erweiterung des Live-Cockpits um dauerhafte MongoDB-Persistenz eingehender Messwerte (`energy_samples_raw`), atomare 5-Minuten-Aggregation (`energy_buckets_5m`), deduplizierten Heartbeat/Fallback-Collector sowie einen historischen Dual-Y-Achsen-Zeitreihen-Chart (`kW` links, `kWh` rechts).
+- **KI-Unterstützung:** Ausarbeitung des Plans, Erstellung von `src/lib/energy/telemetry.ts`, `src/lib/server/telemetry.ts`, `src/lib/server/telemetryCollector.ts`, `src/hooks.server.ts`, den drei API-Endpunkten unter `src/routes/api/telemetry/*`, der Chart-Komponente `src/lib/components/EnergyHistoryChart.svelte`, Live-Sync-Integration in `ScenarioWorkspace.svelte` sowie Ergänzung der Dokumentation (`README.md`, `docs/architektur.md`, `docs/ki-einsatz.md`).
+- **Eigene Steuerung / Prüfung:** Anforderungsdefinition (Schema, Endpunkte, Dual-Y-Achsen-Chart, Zeitzonentrennung UTC vs. `Europe/Zurich`) sowie Plan-Freigabe vor der Umsetzung.
+- **Besondere Entscheidungen:**
+  - Zero-dependency Umsetzung: typsichere Schema-Validierung analog zu `validation.ts` und eigene responsive Dual-Axis-SVG-Chart-Komponente (flackerfreier In-Place-Refresh, Lücken-Erkennung, präziser Hover-Tooltip).
+  - Atomares Aggregation-Pipeline-Upsert in `energy_buckets_5m` verhindert Race-Conditions bei parallelen Pushes; serverseitige 50-Sekunden-Heartbeat-Deduplizierung verhindert Duplikate bei mehreren offenen Browser-Tabs.
+  - Automatische Deaktivierung des In-Process-Fallback-Collectors auf Serverless-Laufzeiten (Netlify), während der deduplizierte UI-Heartbeat überall konsistent funktioniert.
+
+### Erweiterung – Hintergrund-Zeitlauf, Live-State & Bestätigungs-Reset (2026-12-21)
+- **Anlass / Ziel:** Sicherstellen, dass die Zeiterfassung inkl. Wetter- und Batterie-Fortschreibung auch ohne geöffnete Seite weiterläuft, Verbraucheränderungen nahtlos weitergeführt werden und Änderungen an PV-Leistung oder Standort erst nach expliziter Bestätigung einen Daten-Reset auslösen.
+- **KI-Unterstützung:** Ausbau von `src/lib/server/telemetry.ts` (`energy_live_state`, `runTelemetryTick`, `resetTelemetryForSite`), `src/lib/server/telemetryCollector.ts`, API-Endpunkte `POST /api/telemetry/tick` & `POST /api/telemetry/reset`, Netlify Scheduled Function `netlify/functions/telemetry-tick.mts`, Bestätigungsdialog `ConfirmResetModal.svelte`, Slider-Commit-Logik in `SystemSliders.svelte` sowie Cockpit-Integration in `ScenarioWorkspace.svelte` und `+page.server.ts`.
+- **Eigene Steuerung / Prüfung:** Konkrete fachliche Vorgabe zur Trennung zwischen laufenden Verbraucheränderungen (kein Reset) und strukturellen Anlagenänderungen (Solarleistung / Standort -> Bestätigung + Reset) sowie Plan-Freigabe.
+- **Besondere Entscheidungen:**
+  - Persistente Collection `energy_live_state` als Single Source of Truth zwischen offenem Browser, lokalem Hintergrund-Collector und Netlify Scheduled Function (`*/5 * * * *`).
+  - PV-Slider nutzt im Cockpit eine flüssige Drag-Vorschau und öffnet den Bestätigungsdialog erst beim Loslassen (`onchange`), um Fehl-Popups während des Ziehens zu vermeiden.
+  - Exakte 5-Minuten-Batterie-Fortschreibung (`stepBattery5Minutes`) mit Wirkungsgrad $\eta = 0.9$ bei der Entladung bis `0%` (`0.0 kWh`) und atomarem `lastBucketStart`-Claim gegen Doppelberechnungen.
+
 ---
 
 ## Reflexionsnotizen (für Kapitel 6.3 der README)

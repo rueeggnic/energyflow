@@ -31,7 +31,10 @@
 		mode="cockpit"
 		action="?/save"
 		initialScenario={data.scenario}
+		initialLiveState={data.liveState}
 		weather={data.weather}
 		feedback={form}
+		dbConfigured={data.dbConfigured}
+		telemetrySiteId={data.telemetrySiteId}
 	/>
 {/key}

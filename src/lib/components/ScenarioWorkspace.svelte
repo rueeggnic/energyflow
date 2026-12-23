@@ -1,11 +1,28 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
+	import ConfirmResetModal from '#lib/components/ConfirmResetModal.svelte';
 	import ConsumerToggleCard from '#lib/components/ConsumerToggleCard.svelte';
 	import EnergyFlowDiagram from '#lib/components/EnergyFlowDiagram.svelte';
+	import EnergyHistoryChart, {
+		type TelemetrySyncState
+	} from '#lib/components/EnergyHistoryChart.svelte';
 	import ScenarioSavePanel from '#lib/components/ScenarioSavePanel.svelte';
 	import SystemSliders from '#lib/components/SystemSliders.svelte';
+	import ToastNotification from '#lib/components/ToastNotification.svelte';
 	import WeatherCard from '#lib/components/WeatherCard.svelte';
 	import { calculateEnergyFlow } from '#lib/energy/calculator.ts';
+	import {
+		DEFAULT_SITE_ID,
+		formatZurichTime,
+		msUntilNext5MinuteBoundary,
+		type TelemetryIngestResponse,
+		type TelemetryLatestResponse,
+		type TelemetryLiveState,
+		type TelemetryResetResponse,
+		type TelemetrySampleDTO,
+		type TelemetrySampleInput,
+		type TelemetrySource
+	} from '#lib/energy/telemetry.ts';
 	import {
 		CONFIG_LIMITS,
 		CONSUMER_CATALOG,
@@ -33,16 +50,22 @@
 		mode: 'cockpit' | 'create' | 'edit';
 		action: string;
 		initialScenario?: EnergyScenario | null;
+		initialLiveState?: TelemetryLiveState | null;
 		weather?: WeatherProfile;
 		feedback?: ActionFeedback | null;
+		dbConfigured?: boolean;
+		telemetrySiteId?: string;
 	}
 
 	let {
 		mode,
 		action,
 		initialScenario = null,
+		initialLiveState = null,
 		weather = DEFAULT_WEATHER_PROFILE,
-		feedback = null
+		feedback = null,
+		dbConfigured = true,
+		telemetrySiteId = DEFAULT_SITE_ID
 	}: Props = $props();
 
 	function cloneConfig(source?: EnergySystemConfig): EnergySystemConfig {
@@ -53,10 +76,17 @@
 				: base.consumers.evCharging
 					? CONFIG_LIMITS.evChargingKw.max
 					: 0;
+		const batteryStoredKwh =
+			base.batteryCapacityKwh <= 0
+				? 0
+				: typeof base.batteryStoredKwh === 'number' && Number.isFinite(base.batteryStoredKwh)
+					? Math.min(base.batteryCapacityKwh, Math.max(0, base.batteryStoredKwh))
+					: Math.round(((base.batteryCapacityKwh * base.batterySocPercent) / 100) * 1000) / 1000;
 		return {
 			pvKwp: base.pvKwp,
 			batteryCapacityKwh: base.batteryCapacityKwh,
 			batterySocPercent: base.batterySocPercent,
+			batteryStoredKwh,
 			baseLoadKw: base.baseLoadKw,
 			evChargingKw: base.consumers.evCharging ? evChargingKw : 0,
 			consumers: { ...base.consumers }
@@ -64,7 +94,9 @@
 	}
 
 	// svelte-ignore state_referenced_locally
-	let config = $state<EnergySystemConfig>(cloneConfig(initialScenario?.config));
+	let config = $state<EnergySystemConfig>(
+		cloneConfig(initialScenario?.config ?? initialLiveState?.config)
+	);
 	// svelte-ignore state_referenced_locally
 	let lastNonZeroEvKw = $state(
 		config.evChargingKw > 0 ? config.evChargingKw : CONFIG_LIMITS.evChargingKw.max
@@ -72,7 +104,7 @@
 	// svelte-ignore state_referenced_locally
 	let name = $state(initialScenario?.name ?? '');
 	// svelte-ignore state_referenced_locally
-	let location = $state(initialScenario?.location ?? weather.location);
+	let location = $state(initialScenario?.location ?? initialLiveState?.location ?? weather.location);
 	// svelte-ignore state_referenced_locally
 	let description = $state(initialScenario?.description ?? '');
 	// svelte-ignore state_referenced_locally
@@ -82,13 +114,231 @@
 	let currentWeather = $state<WeatherProfile>(weather);
 	// svelte-ignore state_referenced_locally
 	let selectedLocation = $state<LocationSelection>({
-		label: initialScenario?.location ?? weather.location ?? DEFAULT_LOCATION.label,
-		latitude: weather.latitude ?? DEFAULT_LOCATION.latitude,
-		longitude: weather.longitude ?? DEFAULT_LOCATION.longitude
+		label:
+			initialScenario?.location ??
+			initialLiveState?.location ??
+			weather.location ??
+			DEFAULT_LOCATION.label,
+		latitude: initialLiveState?.latitude ?? weather.latitude ?? DEFAULT_LOCATION.latitude,
+		longitude: initialLiveState?.longitude ?? weather.longitude ?? DEFAULT_LOCATION.longitude
 	});
 	let refreshingWeather = $state(false);
 
+	// Live-Telemetrie-Status (nur im Cockpit-Modus aktiv)
+	let rawTelemetrySyncStatus = $state<TelemetrySyncState>('idle');
+	let telemetrySyncStatus = $derived<TelemetrySyncState>(
+		dbConfigured ? rawTelemetrySyncStatus : 'offline'
+	);
+	let lastTelemetrySyncAt = $state<string | null>(null);
+	let telemetrySyncError = $state<string | null>(null);
+	let latestTelemetrySample = $state<TelemetrySampleDTO | null>(null);
+	let chartRefreshToken = $state(0);
+
+	// Bestätigungsdialog für PV-Leistungs- oder Standortänderung (setzt Verlaufsdaten zurück)
+	type PendingResetAction =
+		| { type: 'pv'; currentPvKwp: number; nextPvKwp: number }
+		| { type: 'location'; currentLocation: string; nextLocation: LocationSelection };
+
+	let pendingReset = $state<PendingResetAction | null>(null);
+	let resettingTelemetry = $state(false);
+	let resetError = $state<string | null>(null);
+	let resetToast = $state<{ id: number; message: string } | null>(null);
+	let skipNextAutoPush = false;
+
+	// Batterie-Energieinhalt konsistent halten, wenn der Kapazitäts-Slider geändert wird
+	let previousBatteryCapacity: number | null = null;
+	$effect(() => {
+		const cap = config.batteryCapacityKwh;
+		if (previousBatteryCapacity === null) {
+			previousBatteryCapacity = cap;
+			return;
+		}
+		if (cap === previousBatteryCapacity) return;
+		const prevCap = previousBatteryCapacity;
+		previousBatteryCapacity = cap;
+
+		if (cap <= 0) {
+			config.batteryStoredKwh = 0;
+		} else if (prevCap <= 0) {
+			config.batteryStoredKwh = Math.round(((cap * config.batterySocPercent) / 100) * 1000) / 1000;
+		} else {
+			const currentKwh = config.batteryStoredKwh ?? (cap * config.batterySocPercent) / 100;
+			const clampedKwh = Math.min(cap, Math.max(0, currentKwh));
+			config.batteryStoredKwh = Math.round(clampedKwh * 1000) / 1000;
+			config.batterySocPercent = Math.min(100, Math.max(0, Math.round((clampedKwh / cap) * 100)));
+		}
+	});
+
 	let summary = $derived(calculateEnergyFlow(config, currentWeather));
+
+	let telemetrySignature = $derived(
+		[
+			summary.solarKw,
+			summary.totalConsumptionKw,
+			summary.houseConsumptionKw,
+			summary.wallboxKw,
+			summary.batteryStoredKwh,
+			summary.batteryPowerKw,
+			summary.batteryMode,
+			summary.gridPowerKw,
+			summary.autarkyPercent,
+			config.pvKwp,
+			config.batteryCapacityKwh,
+			config.batterySocPercent,
+			config.baseLoadKw,
+			config.evChargingKw,
+			config.consumers.light,
+			config.consumers.cooking,
+			config.consumers.washingMachine,
+			config.consumers.evCharging,
+			location
+		].join('|')
+	);
+
+	function buildTelemetryPayload(source: TelemetrySource): TelemetrySampleInput {
+		const gridImportKw = summary.gridPowerKw < 0 ? Math.abs(summary.gridPowerKw) : 0;
+		return {
+			siteId: telemetrySiteId,
+			solarKw: summary.solarKw,
+			consumptionTotalKw: summary.totalConsumptionKw,
+			houseConsumptionKw: summary.houseConsumptionKw,
+			evChargerKw: summary.wallboxKw,
+			batteryKwh: summary.batteryStoredKwh,
+			batteryCapacityKwh: config.batteryCapacityKwh,
+			batterySocPercent: config.batterySocPercent,
+			batteryPowerKw: summary.batteryPowerKw,
+			batteryMode: summary.batteryMode,
+			gridKw: summary.gridPowerKw,
+			gridImportKw,
+			autarkyPct: summary.autarkyPercent,
+			pvKwp: config.pvKwp,
+			baseLoadKw: config.baseLoadKw,
+			location,
+			latitude: selectedLocation.latitude,
+			longitude: selectedLocation.longitude,
+			consumers: { ...config.consumers },
+			source
+		};
+	}
+
+	async function pushTelemetry(source: TelemetrySource): Promise<void> {
+		if (mode !== 'cockpit' || !dbConfigured) return;
+
+		if (source === 'ui-change') {
+			rawTelemetrySyncStatus = 'syncing';
+		}
+
+		const payload = buildTelemetryPayload(source);
+		try {
+			const res = await fetch('/api/telemetry/ingest', {
+				method: 'POST',
+				headers: { 'content-type': 'application/json' },
+				body: JSON.stringify(payload)
+			});
+			const data = (await res.json()) as TelemetryIngestResponse & { message?: string };
+
+			if (!res.ok || !data.ok) {
+				rawTelemetrySyncStatus = 'error';
+				telemetrySyncError =
+					data.message ?? 'Live-Snapshot konnte nicht in MongoDB gespeichert werden.';
+				return;
+			}
+
+			rawTelemetrySyncStatus = 'live';
+			telemetrySyncError = null;
+			lastTelemetrySyncAt = data.syncedAt;
+			if (!data.deduplicated) {
+				latestTelemetrySample = {
+					siteId: data.siteId,
+					timestamp: data.timestamp,
+					solarKw: payload.solarKw,
+					consumptionTotalKw: payload.consumptionTotalKw ?? summary.totalConsumptionKw,
+					houseConsumptionKw: payload.houseConsumptionKw,
+					evChargerKw: payload.evChargerKw,
+					batteryKwh: payload.batteryKwh,
+					batteryCapacityKwh: payload.batteryCapacityKwh,
+					batterySocPercent: payload.batterySocPercent,
+					batteryPowerKw: payload.batteryPowerKw,
+					batteryMode: payload.batteryMode,
+					gridKw: payload.gridKw,
+					gridImportKw: payload.gridImportKw,
+					autarkyPct: payload.autarkyPct,
+					pvKwp: payload.pvKwp,
+					baseLoadKw: payload.baseLoadKw,
+					location: payload.location,
+					source
+				};
+				chartRefreshToken += 1;
+			}
+		} catch {
+			rawTelemetrySyncStatus = 'error';
+			telemetrySyncError = 'Netzwerkfehler beim Speichern der Live-Telemetrie.';
+		}
+	}
+
+	async function pollLatestTelemetry(): Promise<void> {
+		if (mode !== 'cockpit' || !dbConfigured) return;
+
+		try {
+			const params = new URLSearchParams({ siteId: telemetrySiteId });
+			const res = await fetch(`/api/telemetry/latest?${params.toString()}`, {
+				cache: 'no-store'
+			});
+			const data = (await res.json()) as TelemetryLatestResponse;
+
+			if (!res.ok || !data.connected) {
+				rawTelemetrySyncStatus = 'error';
+				telemetrySyncError = data.error ?? 'MongoDB-Status konnte nicht abgefragt werden.';
+				return;
+			}
+
+			rawTelemetrySyncStatus = 'live';
+			telemetrySyncError = null;
+			lastTelemetrySyncAt = data.syncedAt;
+			if (data.sample) {
+				latestTelemetrySample = data.sample;
+			}
+			// Fortschreibung des Batterieladestands aus dem 5-Minuten-Hintergrund-Tick übernehmen
+			if (data.state && !pendingReset && !resettingTelemetry) {
+				const remoteKwh = data.state.batteryKwh;
+				const remoteSoc = data.state.config.batterySocPercent;
+				const localKwh = config.batteryStoredKwh ?? summary.batteryStoredKwh;
+				if (Math.abs(remoteKwh - localKwh) >= 0.005 || remoteSoc !== config.batterySocPercent) {
+					skipNextAutoPush = true;
+					config.batteryStoredKwh = remoteKwh;
+					config.batterySocPercent = remoteSoc;
+				}
+			}
+		} catch {
+			rawTelemetrySyncStatus = 'error';
+			telemetrySyncError = 'Netzwerkfehler beim Abrufen der Live-Telemetrie.';
+		}
+	}
+
+	// Debounced Push bei Änderungen an Verbrauchern, Grundlast oder Speicher (Verlauf läuft nahtlos weiter)
+	let previousTelemetrySignature: string | null = null;
+	$effect(() => {
+		const currentSignature = telemetrySignature;
+		if (mode !== 'cockpit' || !dbConfigured) return;
+
+		if (previousTelemetrySignature === null) {
+			previousTelemetrySignature = currentSignature;
+			return;
+		}
+		if (currentSignature === previousTelemetrySignature) return;
+		previousTelemetrySignature = currentSignature;
+
+		if (skipNextAutoPush) {
+			skipNextAutoPush = false;
+			return;
+		}
+
+		const timer = setTimeout(() => {
+			void pushTelemetry('ui-change');
+		}, 800);
+
+		return () => clearTimeout(timer);
+	});
 
 	let liveTimeLabel = $derived.by(() => {
 		const timestamp = currentWeather.fetchedAt ? new Date(currentWeather.fetchedAt) : new Date();
@@ -177,7 +427,25 @@
 		await fetchWeatherForLocation(selectedLocation, true);
 	}
 
+	function isSameLocation(a: LocationSelection, b: LocationSelection): boolean {
+		return (
+			Math.abs(a.latitude - b.latitude) < 0.001 &&
+			Math.abs(a.longitude - b.longitude) < 0.001 &&
+			a.label === b.label
+		);
+	}
+
 	async function handleLocationSelect(next: LocationSelection): Promise<boolean> {
+		if (mode === 'cockpit' && !isSameLocation(next, selectedLocation)) {
+			resetError = null;
+			pendingReset = {
+				type: 'location',
+				currentLocation: selectedLocation.label,
+				nextLocation: next
+			};
+			return true;
+		}
+
 		const ok = await fetchWeatherForLocation(next, true);
 		if (ok) {
 			saveStoredLocation(selectedLocation);
@@ -185,19 +453,169 @@
 		return ok;
 	}
 
-	onMount(() => {
-		if (initialScenario) return;
-		const stored = loadStoredLocation();
-		if (!stored) return;
+	function handleRequestPvChange(nextPvKwp: number) {
+		if (Math.abs(nextPvKwp - config.pvKwp) <= 0.001) return;
+		resetError = null;
+		pendingReset = {
+			type: 'pv',
+			currentPvKwp: config.pvKwp,
+			nextPvKwp
+		};
+	}
 
-		const isSameCoords =
-			Math.abs(stored.latitude - selectedLocation.latitude) < 0.001 &&
-			Math.abs(stored.longitude - selectedLocation.longitude) < 0.001 &&
-			stored.label === selectedLocation.label;
+	function cancelPendingReset() {
+		if (resettingTelemetry) return;
+		pendingReset = null;
+		resetError = null;
+	}
 
-		if (!isSameCoords) {
-			void fetchWeatherForLocation(stored, false);
+	async function confirmPendingReset() {
+		if (!pendingReset || resettingTelemetry) return;
+
+		const actionToApply = pendingReset;
+		resettingTelemetry = true;
+		resetError = null;
+
+		const nextConfig: EnergySystemConfig =
+			actionToApply.type === 'pv'
+				? { ...cloneConfig(config), pvKwp: actionToApply.nextPvKwp }
+				: cloneConfig(config);
+		const nextLoc: LocationSelection =
+			actionToApply.type === 'location' ? actionToApply.nextLocation : selectedLocation;
+
+		try {
+			if (dbConfigured) {
+				const res = await fetch('/api/telemetry/reset', {
+					method: 'POST',
+					headers: { 'content-type': 'application/json' },
+					body: JSON.stringify({
+						siteId: telemetrySiteId,
+						reason: actionToApply.type === 'pv' ? 'pv-change' : 'location-change',
+						config: nextConfig,
+						location: nextLoc.label,
+						latitude: nextLoc.latitude,
+						longitude: nextLoc.longitude
+					})
+				});
+				const payload = (await res.json()) as TelemetryResetResponse & { message?: string };
+
+				if (!res.ok || !payload.ok) {
+					resetError =
+						payload.message ??
+						'Zurücksetzen der Verlaufsdaten in MongoDB fehlgeschlagen. Bitte erneut versuchen.';
+					return;
+				}
+
+				latestTelemetrySample = payload.sample;
+				lastTelemetrySyncAt = payload.resetAt;
+				rawTelemetrySyncStatus = 'live';
+				telemetrySyncError = null;
+			}
+
+			skipNextAutoPush = true;
+			if (actionToApply.type === 'pv') {
+				config.pvKwp = nextConfig.pvKwp;
+				const formattedPv = Number.isInteger(nextConfig.pvKwp)
+					? `${nextConfig.pvKwp}`
+					: nextConfig.pvKwp.toFixed(1);
+				resetToast = {
+					id: Date.now(),
+					message: `Solarleistung auf ${formattedPv} kWp geändert – Verlaufsdaten wurden zurückgesetzt.`
+				};
+			} else {
+				const weatherOk = await fetchWeatherForLocation(nextLoc, true);
+				if (weatherOk) {
+					saveStoredLocation(selectedLocation);
+				} else {
+					selectedLocation = nextLoc;
+					location = nextLoc.label;
+					saveStoredLocation(nextLoc);
+				}
+				resetToast = {
+					id: Date.now(),
+					message: `Standort auf ${selectedLocation.label} geändert – Verlaufsdaten wurden zurückgesetzt.`
+				};
+			}
+
+			chartRefreshToken += 1;
+			pendingReset = null;
+		} catch {
+			resetError = 'Netzwerkfehler beim Zurücksetzen der Verlaufsdaten.';
+		} finally {
+			resettingTelemetry = false;
 		}
+	}
+
+	onMount(() => {
+		if (!initialScenario) {
+			if (initialLiveState) {
+				// Persistierten Live-Standort aus MongoDB im localStorage spiegeln
+				saveStoredLocation(selectedLocation);
+			} else {
+				const stored = loadStoredLocation();
+				if (stored && !isSameLocation(stored, selectedLocation)) {
+					void fetchWeatherForLocation(stored, false);
+				}
+			}
+		}
+
+		if (mode !== 'cockpit' || !dbConfigured) {
+			return;
+		}
+
+		// Initialen Status abrufen und deduplizierten Start-Heartbeat absetzen
+		void pollLatestTelemetry();
+		void pushTelemetry('heartbeat');
+
+		// Kurzes Polling (20 s) für Live-Status-Updates & Hintergrund-Batterie-Fortschreibung
+		const latestPollTimer = setInterval(() => {
+			if (document.visibilityState === 'visible') {
+				void pollLatestTelemetry();
+			}
+		}, 20_000);
+
+		// Fallback-Heartbeat (60 s), serverseitig dedupliziert gegen Multi-Tab-Duplikate
+		const heartbeatTimer = setInterval(() => {
+			if (document.visibilityState === 'visible') {
+				void pushTelemetry('heartbeat');
+			}
+		}, 60_000);
+
+		// Live-Wetter alle 5 Minuten aktualisieren, damit Solarertrag im offenen Tab live bleibt
+		const weatherTimer = setInterval(() => {
+			if (document.visibilityState === 'visible') {
+				skipNextAutoPush = true;
+				void fetchWeatherForLocation(selectedLocation, false);
+			}
+		}, 5 * 60_000);
+
+		// Direkt nach jeder 5-Minuten-Grenze (:00, :05, :10 ...) den neuen Batteriestand synchronisieren
+		let boundarySyncTimer: ReturnType<typeof setTimeout> | undefined;
+		const scheduleBoundarySync = () => {
+			const delayMs = msUntilNext5MinuteBoundary() + 2_500;
+			boundarySyncTimer = setTimeout(() => {
+				if (document.visibilityState === 'visible') {
+					void pollLatestTelemetry();
+				}
+				scheduleBoundarySync();
+			}, delayMs);
+		};
+		scheduleBoundarySync();
+
+		const onVisibilityChange = () => {
+			if (document.visibilityState === 'visible') {
+				void pollLatestTelemetry();
+			}
+		};
+		document.addEventListener('visibilitychange', onVisibilityChange);
+
+		return () => {
+			clearInterval(latestPollTimer);
+			clearInterval(heartbeatTimer);
+			clearInterval(weatherTimer);
+			if (boundarySyncTimer) clearTimeout(boundarySyncTimer);
+			document.removeEventListener('visibilitychange', onVisibilityChange);
+		};
 	});
 
 	function toggleConsumer(key: ConsumerKey) {
@@ -229,11 +647,18 @@
 	}
 
 	function handleReset() {
-		config = createDefaultConfig();
-		lastNonZeroEvKw = CONFIG_LIMITS.evChargingKw.max;
+		const defaults = createDefaultConfig();
 		if (mode === 'cockpit') {
+			// Im Live-Cockpit bleibt pvKwp geschützt (Änderung nur mit Bestätigung & Verlaufs-Reset)
+			config = {
+				...defaults,
+				pvKwp: config.pvKwp
+			};
 			location = currentWeather.location;
+		} else {
+			config = defaults;
 		}
+		lastNonZeroEvKw = CONFIG_LIMITS.evChargingKw.max;
 	}
 
 	let pageTitle = $derived(
@@ -261,14 +686,61 @@
 			<p class="mt-1 text-sm text-slate-500">{pageSubtitle}</p>
 		</div>
 
-		<div
-			class="inline-flex items-center gap-2.5 rounded-full border border-slate-200 bg-white px-4 py-1.5 text-xs shadow-xs"
-		>
-			<span class="inline-flex items-center gap-1.5 font-bold text-emerald-600">
-				<span class="h-2 w-2 rounded-full bg-emerald-500"></span>
-				LIVE
-			</span>
-			<span class="text-slate-500">{liveTimeLabel}</span>
+		<div class="flex flex-wrap items-center gap-2">
+			{#if mode === 'cockpit'}
+				<div
+					class="inline-flex items-center gap-2 rounded-full border px-3.5 py-1.5 text-xs shadow-xs {telemetrySyncStatus ===
+					'error'
+						? 'border-rose-200 bg-rose-50 text-rose-700'
+						: telemetrySyncStatus === 'offline'
+							? 'border-amber-200 bg-amber-50 text-amber-800'
+							: 'border-slate-200 bg-white text-slate-600'}"
+				>
+					<span
+						class="inline-flex items-center gap-1.5 font-semibold {telemetrySyncStatus === 'error'
+							? 'text-rose-700'
+							: telemetrySyncStatus === 'offline'
+								? 'text-amber-700'
+								: telemetrySyncStatus === 'syncing'
+									? 'text-blue-600'
+									: 'text-emerald-600'}"
+					>
+						<span
+							class="h-2 w-2 rounded-full {telemetrySyncStatus === 'error'
+								? 'bg-rose-500'
+								: telemetrySyncStatus === 'offline'
+									? 'bg-amber-500'
+									: telemetrySyncStatus === 'syncing'
+										? 'animate-pulse bg-blue-500'
+										: 'bg-emerald-500'}"
+						></span>
+						{#if telemetrySyncStatus === 'error'}
+							MongoDB Fehler
+						{:else if telemetrySyncStatus === 'offline'}
+							Offline-Modus
+						{:else if telemetrySyncStatus === 'syncing'}
+							Sync…
+						{:else}
+							Live · MongoDB
+						{/if}
+					</span>
+					{#if lastTelemetrySyncAt && telemetrySyncStatus !== 'error' && telemetrySyncStatus !== 'offline'}
+						<span class="text-slate-400">
+							{formatZurichTime(lastTelemetrySyncAt, { withSeconds: true })}
+						</span>
+					{/if}
+				</div>
+			{/if}
+
+			<div
+				class="inline-flex items-center gap-2.5 rounded-full border border-slate-200 bg-white px-4 py-1.5 text-xs shadow-xs"
+			>
+				<span class="inline-flex items-center gap-1.5 font-bold text-emerald-600">
+					<span class="h-2 w-2 rounded-full bg-emerald-500"></span>
+					LIVE
+				</span>
+				<span class="text-slate-500">{liveTimeLabel}</span>
+			</div>
 		</div>
 	</div>
 
@@ -312,6 +784,7 @@
 				bind:pvKwp={config.pvKwp}
 				bind:batteryCapacityKwh={config.batteryCapacityKwh}
 				bind:baseLoadKw={config.baseLoadKw}
+				onRequestPvChange={mode === 'cockpit' ? handleRequestPvChange : undefined}
 			/>
 		</aside>
 
@@ -344,6 +817,19 @@
 				</div>
 			</div>
 
+			{#if mode === 'cockpit'}
+				<EnergyHistoryChart
+					siteId={telemetrySiteId}
+					{dbConfigured}
+					syncStatus={telemetrySyncStatus}
+					lastSyncAt={lastTelemetrySyncAt}
+					syncError={telemetrySyncError}
+					latestSample={latestTelemetrySample}
+					batteryCapacityKwh={config.batteryCapacityKwh}
+					refreshToken={chartRefreshToken}
+				/>
+			{/if}
+
 			<ScenarioSavePanel
 				{mode}
 				{action}
@@ -360,3 +846,31 @@
 		</div>
 	</div>
 </div>
+
+{#if pendingReset}
+	<ConfirmResetModal
+		open={true}
+		title={pendingReset.type === 'pv'
+			? 'Solarleistung ändern & Daten zurücksetzen?'
+			: 'Standort ändern & Daten zurücksetzen?'}
+		description={pendingReset.type === 'pv'
+			? 'Möchtest du die installierte Solarleistung wirklich ändern? Die Anlage startet danach mit einer neuen Messreihe.'
+			: 'Möchtest du den Standort deiner Anlage wirklich ändern? Wetter- und Verlaufsdaten werden für den neuen Standort neu aufgebaut.'}
+		fromLabel={pendingReset.type === 'pv'
+			? `${Number.isInteger(pendingReset.currentPvKwp) ? pendingReset.currentPvKwp : pendingReset.currentPvKwp.toFixed(1)} kWp`
+			: pendingReset.currentLocation}
+		toLabel={pendingReset.type === 'pv'
+			? `${Number.isInteger(pendingReset.nextPvKwp) ? pendingReset.nextPvKwp : pendingReset.nextPvKwp.toFixed(1)} kWp`
+			: pendingReset.nextLocation.label}
+		loading={resettingTelemetry}
+		error={resetError}
+		onConfirm={confirmPendingReset}
+		onCancel={cancelPendingReset}
+	/>
+{/if}
+
+{#if resetToast}
+	{#key resetToast.id}
+		<ToastNotification variant="info" message={resetToast.message} />
+	{/key}
+{/if}

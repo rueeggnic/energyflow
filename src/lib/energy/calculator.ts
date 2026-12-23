@@ -1,8 +1,10 @@
 import {
+	BATTERY_DISCHARGE_EFFICIENCY,
 	CONFIG_LIMITS,
 	CONSUMER_CATALOG,
 	DEFAULT_WEATHER_PROFILE,
 	MAX_BATTERY_POWER_KW,
+	MIN_BATTERY_SOC_PERCENT,
 	type BatteryMode,
 	type EnergyFlowSummary,
 	type EnergySystemConfig,
@@ -16,6 +18,28 @@ const PV_SYSTEM_PERFORMANCE_RATIO = 0.85;
 function round1(value: number): number {
 	const rounded = Math.round(value * 10) / 10;
 	return Object.is(rounded, -0) ? 0 : rounded;
+}
+
+function round2(value: number): number {
+	const rounded = Math.round(value * 100) / 100;
+	return Object.is(rounded, -0) ? 0 : rounded;
+}
+
+function round3(value: number): number {
+	const rounded = Math.round(value * 1000) / 1000;
+	return Object.is(rounded, -0) ? 0 : rounded;
+}
+
+export function resolveBatteryStoredKwh(config: EnergySystemConfig): number {
+	const capacity = Math.max(0, config.batteryCapacityKwh);
+	if (capacity <= 0) return 0;
+
+	if (typeof config.batteryStoredKwh === 'number' && Number.isFinite(config.batteryStoredKwh)) {
+		return round3(Math.min(capacity, Math.max(0, config.batteryStoredKwh)));
+	}
+
+	const soc = Math.min(100, Math.max(0, config.batterySocPercent));
+	return round3((capacity * soc) / 100);
 }
 
 /**
@@ -92,8 +116,9 @@ export function calculateEnergyFlow(
 	const totalConsumptionKw = round1(houseConsumptionKw + wallboxKw);
 
 	const batteryCapacityKwh = Math.max(0, config.batteryCapacityKwh);
-	const batterySocPercent = Math.min(100, Math.max(0, config.batterySocPercent));
-	const batteryStoredKwh = round1((batteryCapacityKwh * batterySocPercent) / 100);
+	const batteryStoredKwhExact = resolveBatteryStoredKwh(config);
+	const batteryStoredKwh = round1(batteryStoredKwhExact);
+	const minBatteryKwh = (batteryCapacityKwh * MIN_BATTERY_SOC_PERCENT) / 100;
 
 	const netAfterSolar = solarKw - totalConsumptionKw;
 
@@ -103,10 +128,10 @@ export function calculateEnergyFlow(
 	if (batteryCapacityKwh <= 0) {
 		batteryMode = 'disabled';
 		batteryPowerKw = 0;
-	} else if (netAfterSolar > 0.05 && batterySocPercent < 100) {
+	} else if (netAfterSolar > 0.05 && batteryStoredKwhExact < batteryCapacityKwh - 0.001) {
 		batteryPowerKw = round1(Math.min(netAfterSolar, MAX_BATTERY_POWER_KW));
 		batteryMode = batteryPowerKw > 0 ? 'charging' : 'idle';
-	} else if (netAfterSolar < -0.05 && batterySocPercent > 5) {
+	} else if (netAfterSolar < -0.05 && batteryStoredKwhExact > minBatteryKwh + 0.001) {
 		const discharge = round1(Math.min(Math.abs(netAfterSolar), MAX_BATTERY_POWER_KW));
 		batteryPowerKw = discharge > 0 ? -discharge : 0;
 		batteryMode = discharge > 0 ? 'discharging' : 'idle';
@@ -138,6 +163,119 @@ export function calculateEnergyFlow(
 		gridPowerKw,
 		gridMode,
 		autarkyPercent
+	};
+}
+
+export interface BatteryStepResult {
+	nextConfig: EnergySystemConfig;
+	startKwh: number;
+	nextKwh: number;
+	deltaKwh: number;
+	effectiveBatteryPowerKw: number;
+	batteryMode: BatteryMode;
+	summary: EnergyFlowSummary;
+}
+
+/**
+ * Berechnet die Speicheränderung für ein diskretes Zeitintervall (Standard: 5 Minuten = 5/60 h):
+ * - Überschuss (solar > verbrauch): Batterie nimmt den Nettozufluss auf (bis max. Kapazität).
+ * - Defizit (verbrauch > solar): Batterie gibt gespeicherte Energie mit Wirkungsgrad η = 0.9
+ *   wieder ab (bis 0 % / 0.0 kWh), d. h. interne Entnahme = Abgabe / 0.9.
+ */
+export function stepBattery5Minutes(
+	config: EnergySystemConfig,
+	weather: WeatherProfile = DEFAULT_WEATHER_PROFILE,
+	durationMinutes = 5
+): BatteryStepResult {
+	const baseSummary = calculateEnergyFlow(config, weather);
+	const capacity = Math.max(0, config.batteryCapacityKwh);
+	const startKwh = resolveBatteryStoredKwh(config);
+	const minKwh = (capacity * MIN_BATTERY_SOC_PERCENT) / 100;
+	const dtHours = Math.max(0, durationMinutes) / 60;
+	const netKw = baseSummary.solarKw - baseSummary.totalConsumptionKw;
+
+	let nextKwh = startKwh;
+	let effectiveBatteryPowerKw = 0;
+	let batteryMode: BatteryMode = capacity <= 0 ? 'disabled' : 'idle';
+
+	if (capacity <= 0 || dtHours <= 0) {
+		nextKwh = capacity <= 0 ? 0 : startKwh;
+	} else if (netKw > 0.05 && startKwh < capacity - 0.0005) {
+		// Laden: Batterie nimmt überschüssigen Strom auf
+		const maxChargeKw = Math.min(netKw, MAX_BATTERY_POWER_KW);
+		const possibleGainKwh = maxChargeKw * dtHours;
+		const freeKwh = Math.max(0, capacity - startKwh);
+		const actualGainKwh = Math.min(possibleGainKwh, freeKwh);
+
+		nextKwh = round3(Math.min(capacity, startKwh + actualGainKwh));
+		effectiveBatteryPowerKw = actualGainKwh > 0.0001 ? round2(actualGainKwh / dtHours) : 0;
+		batteryMode = effectiveBatteryPowerKw > 0 ? 'charging' : 'idle';
+	} else if (netKw < -0.05 && startKwh > minKwh + 0.0005) {
+		// Entladen: Abgabe mit Wirkungsgrad η = 0.9 (interne Entnahme = AC-Abgabe / η)
+		const deficitKw = Math.abs(netKw);
+		const usableKwh = Math.max(0, startKwh - minKwh);
+		const maxDeliverableAcKw = (usableKwh * BATTERY_DISCHARGE_EFFICIENCY) / dtHours;
+		const deliveredAcKw = Math.min(deficitKw, MAX_BATTERY_POWER_KW, maxDeliverableAcKw);
+		const internalDrawKwh = (deliveredAcKw / BATTERY_DISCHARGE_EFFICIENCY) * dtHours;
+
+		nextKwh = round3(Math.max(minKwh, startKwh - internalDrawKwh));
+		effectiveBatteryPowerKw = deliveredAcKw > 0.005 ? -round2(deliveredAcKw) : 0;
+		batteryMode = effectiveBatteryPowerKw < 0 ? 'discharging' : 'idle';
+	}
+
+	const nextSocPercent =
+		capacity <= 0 ? 0 : Math.min(100, Math.max(0, Math.round((nextKwh / capacity) * 100)));
+
+	const nextConfig: EnergySystemConfig = {
+		...config,
+		batteryStoredKwh: nextKwh,
+		batterySocPercent: nextSocPercent,
+		consumers: { ...config.consumers }
+	};
+
+	const gridPowerKw = round1(
+		baseSummary.solarKw - baseSummary.totalConsumptionKw - effectiveBatteryPowerKw
+	);
+	let gridMode: GridMode = 'balanced';
+	if (gridPowerKw > 0.05) {
+		gridMode = 'feed_in';
+	} else if (gridPowerKw < -0.05) {
+		gridMode = 'grid_import';
+	}
+
+	const gridImportKw = gridMode === 'grid_import' ? Math.abs(gridPowerKw) : 0;
+	const autarkyPercent =
+		baseSummary.totalConsumptionKw <= 0
+			? 100
+			: Math.max(
+					0,
+					Math.min(
+						100,
+						Math.round(
+							((baseSummary.totalConsumptionKw - gridImportKw) / baseSummary.totalConsumptionKw) *
+								100
+						)
+					)
+				);
+
+	const summary: EnergyFlowSummary = {
+		...baseSummary,
+		batteryStoredKwh: round1(nextKwh),
+		batteryPowerKw: round1(effectiveBatteryPowerKw),
+		batteryMode,
+		gridPowerKw,
+		gridMode,
+		autarkyPercent
+	};
+
+	return {
+		nextConfig,
+		startKwh,
+		nextKwh,
+		deltaKwh: round3(nextKwh - startKwh),
+		effectiveBatteryPowerKw,
+		batteryMode,
+		summary
 	};
 }
 
