@@ -52,7 +52,7 @@ Eigenheimbesitzende und Interessierte an Photovoltaik-, Batteriespeicher- und E-
 **Entraik – Smart Energy Cockpit** bietet ein interaktives Web-Cockpit, das die Energieflüsse zwischen Photovoltaik, Hausverbrauch, Batteriespeicher, E-Auto-Wallbox und Stromnetz in Echtzeit visualisiert und mit einer MongoDB-basierten Szenarien-Verwaltung verbindet.
 
 - **Kernfunktionalität (End-to-End-Workflow «Start» bis «erledigt»):**
-  1. **Konfigurieren & Simulieren (`/` bzw. `/szenarien/neu`):** Über 3 farbcodierte Schieberegler (*Solarleistung PV* `0–20 kWp`, *Batteriespeicher* `0–20 kWh`, *Grundverbrauch Haushalt* `0–5 kW`) und 4 klickbare Verbraucher-Kacheln (*Licht* `0.3 kW`, *Kochen* `2.2 kW`, *Waschmaschine* `1.8 kW`, *E-Auto laden* `11.0 kW`) wird das Energiefluss-Diagramm live neu berechnet (Solarleistung, Batterieladung/-entladung, Wallbox-Status, Netzbilanz und Autarkiegrad).
+  1. **Konfigurieren & Simulieren (`/` bzw. `/szenarien/neu`):** Über 3 farbcodierte Schieberegler (*Solarleistung PV* `0–20 kWp`, *Batteriespeicher* `0–20 kWh`, *Grundverbrauch Haushalt* `0–5 kW`) und 4 interaktive Verbraucher-Kacheln (*Licht* `0.3 kW` in saisonalen Dunkelstunden, *Kochen* `2.2 kW` getrennt für Mittag & Abend, *Waschmaschine* `1.8 kW` `13:00–15:00`, *E-Auto laden* `0–11 kW` mit konfigurierbarem 24h-Zeitfenster) werden der Live-Energiefluss sowie der **24-Stunden-Saisonvergleich** (Winter, Frühling, Sommer, Herbst für *Sonnig*, *Wechselhaft* und *Bewölkt*) sofort on-demand neu berechnet.
   2. **Validieren & Persistieren (MongoDB):** Nutzer vergeben einen Szenario-Namen, Standort, Status (`Entwurf`, `Gespeichert`, `Abgeschlossen`) und optional eine Notiz. Client- und Server-Validierung sowie Plausibilitätshinweise prüfen die Angaben, bevor das Szenario inkl. serverseitig berechneter Kennzahlen in MongoDB gespeichert wird.
   3. **Verwalten, Laden & Bearbeiten (`/szenarien` & `/szenarien/[id]/bearbeiten`):** Alle gespeicherten Szenarien werden aus MongoDB geladen, mit ihren wichtigsten Kennzahlen dargestellt und können direkt wieder ins Cockpit geladen, bearbeitet oder mit Bestätigung gelöscht werden.
 - **Annahmen [Optional]:**
@@ -93,7 +93,8 @@ Eigenheimbesitzende und Interessierte an Photovoltaik-, Batteriespeicher- und E-
   - Globale Top-Navigation (`Entraik | Smart Home Energy`) mit direktem Wechsel zwischen **Cockpit** (`/`), **Szenarien** (`/szenarien`) und **+ Neues Szenario** (`/szenarien/neu`) sowie Status-Badges (`Simulationsmodus`, `Demo-Anlage · Zürich`).
   - Bearbeitungsroute `/szenarien/[id]/bearbeiten` für gespeicherte Datensätze sowie Fehlerseite (`+error.svelte`) für 404/503-Fälle.
 - **User Interface Design:**
-  - Ausgerichtet an [Bildvorlage.png](./Bildvorlage.png): Heller, ruhiger Hintergrund (`slate-50`), weisse abgerundete Karten mit dezentem Rahmen, klare Typografie-Hierarchie und konsistente Farbcodierung für Energieflüsse (Amber = Solar, Emerald = Batterie, Blau = Verbrauch/Wallbox, Slate/Rose = Stromnetz).
+  - Ausgerichtet an [Bildvorlage.png](./Bildvorlage.png): Heller, ruhiger Hintergrund (`slate-50`), weisse abgerundete Karten mit einheitlichem Rahmen und Schatten (`rounded-2xl border-slate-200/80 shadow-xs`) sowie konsistente Farbcodierung für Energieflüsse (Amber = Solar, Emerald = Batterie, Blau = Verbrauch/Wallbox, Slate/Rose = Stromnetz).
+  - **Klare Titel- & Card-Hierarchie:** Alle 5 Hauptabschnitte (*Anlage & Wetter*, *Interaktives Energie-Cockpit*, *Verbraucher interaktiv steuern*, *24-Stunden-Saisonvergleich*, *Szenario speichern*) stehen einheitlich als grössere `<h2>`-Überschrift (`18 px`, bold) ausserhalb über den Cards, während die internen Card-Titel als kleinere `<h3>`-Überschrift (`15 px`, semibold) eine ruhige, schnell erfassbare Struktur schaffen.
   - _[Aktuelle Screenshots des laufenden Prototyps nach Schritt 6 ergänzen]_
 - **Designentscheidungen:**
   - **Sofortige Rückmeldung:** Jeder Regler- und Toggle-Klick aktualisiert das Diagramm ohne Seitenreload.
@@ -119,13 +120,8 @@ Eigenheimbesitzende und Interessierte an Photovoltaik-, Batteriespeicher- und E-
     - [`/api/health`](./src/routes/api/health/+server.ts) (JSON-Health-Check für MongoDB)
     - [`/api/weather`](./src/routes/api/weather/+server.ts) (Live-Wetter- & Globalstrahlungs-Endpunkt nach Koordinaten oder Ortsname)
     - [`/api/geocoding`](./src/routes/api/geocoding/+server.ts) (Standort- & PLZ-Suche für Autocomplete via Open-Meteo Geocoding)
-    - [`/api/telemetry/ingest`](./src/routes/api/telemetry/ingest/+server.ts) (`POST`: Validierung, Raw-Snapshot in `energy_samples_raw`, atomares 5-Minuten-Bucket-Upsert & Aktualisierung von `energy_live_state`)
-    - [`/api/telemetry/latest`](./src/routes/api/telemetry/latest/+server.ts) (`GET`: Aktuellster Live-Messwert, `energy_live_state` & MongoDB-Sync-Status)
-    - [`/api/telemetry/series`](./src/routes/api/telemetry/series/+server.ts) (`GET`: 5-Minuten-Zeitreihe für `range=6h|24h|7d&interval=5m`)
-    - [`/api/telemetry/tick`](./src/routes/api/telemetry/tick/+server.ts) (`POST`: Serverseitiger Hintergrund-Tick inkl. Live-Wetter & zeitlicher Batterie-Fortschreibung, getriggert lokal per Collector und auf Netlify per Scheduled Function [`netlify/functions/telemetry-tick.mts`](./netlify/functions/telemetry-tick.mts))
-    - [`/api/telemetry/reset`](./src/routes/api/telemetry/reset/+server.ts) (`POST`: Bestätigter Daten-Reset bei Änderung von PV-Leistung oder Standort)
-  - **Wiederverwendbare Komponenten (`src/lib/components/`):** `AppHeader.svelte`, `WeatherCard.svelte`, `SystemSliders.svelte`, `EnergyFlowDiagram.svelte`, `ConsumerToggleCard.svelte`, `EnergyHistoryChart.svelte`, `ConfirmResetModal.svelte`, `ScenarioSavePanel.svelte`, `ScenarioWorkspace.svelte`, `ScenarioCard.svelte`, `FeedbackBanner.svelte`, `ToastNotification.svelte`.
-  - **Domänenlogik (`src/lib/energy/`):** `types.ts`, `calculator.ts` (isomorphe Energiefluss- & strahlungsbasierte PV-Berechnung), `validation.ts` (Client-/Server-Validierung & Plausibilitätshinweise), `telemetry.ts` (Telemetrie-Schema, Validierung, UTC-5-Min-Bucketing & `Europe/Zurich`-Formatierung).
+  - **Wiederverwendbare Komponenten (`src/lib/components/`):** `AppHeader.svelte`, `WeatherCard.svelte`, `SystemSliders.svelte`, `EnergyFlowDiagram.svelte`, `ConsumerToggleCard.svelte`, `SeasonalEnergyCharts.svelte`, `ScenarioSavePanel.svelte`, `ScenarioWorkspace.svelte`, `ScenarioCard.svelte`, `FeedbackBanner.svelte`, `ToastNotification.svelte`.
+  - **Domänenlogik (`src/lib/energy/`):** `types.ts`, `calculator.ts` (isomorphe Energiefluss- & strahlungsbasierte PV-Berechnung), `seasonalSimulation.ts` (On-Demand 24h-Saisonsimulation für 4 Jahreszeiten und 3 Wetter-Tagestypen im 15-Minuten-Raster inkl. Live-Snapshot-Extraktion), `validation.ts` (Client-/Server-Validierung & Plausibilitätshinweise).
 - **Daten & Schnittstellen:**
   - Server-only MongoDB-Client mit Connection-Caching in [`src/lib/server/db.ts`](./src/lib/server/db.ts), CRUD-Repository in [`src/lib/server/scenarios.ts`](./src/lib/server/scenarios.ts) sowie Open-Meteo Wetter-/Geocoding-Service in [`src/lib/server/weather.ts`](./src/lib/server/weather.ts).
   - Typsichere Umgebungsvariablen gemäss SvelteKit-3-Standard in [`src/env.ts`](./src/env.ts) (`defineEnvVars` -> `$app/env/private`).
@@ -151,6 +147,7 @@ Eigenheimbesitzende und Interessierte an Photovoltaik-, Batteriespeicher- und E-
   - Auf Netlify sind die Environment Variables `MONGODB_URI` und `MONGODB_DB_NAME` (z. B. `entraik_energyflow`) hinterlegt; in MongoDB Atlas ist der Netzwerkzugriff für Netlify Functions freigegeben. Der Verbindungsstatus lässt sich jederzeit über `/api/health` prüfen.
 - **Besondere Entscheidungen:**
   - **Kapselung der PV-Ertragsberechnung:** Die PV-Leistungsberechnung wurde von Beginn an sauber in `estimateSolarOutputKw(pvKwp, weather)` bzw. `calculateSolarYieldFactor()` ([`calculator.ts`](./src/lib/energy/calculator.ts)) isoliert. Dadurch konnte der ursprüngliche statische Prototyp-Faktor (`0.22`) nahtlos durch ein strahlungsbasiertes Modell (`shortwave_radiation` / STC `1000 W/m²` × Performance Ratio `0.85`, nachts zwingend `0.0 kW`) ersetzt werden, ohne UI-Struktur oder Datenbankschema umzubauen.
+  - **On-Demand-Saisonsimulation statt 5-Minuten-Hintergrund-Telemetrie:** Eine zwischenzeitlich umgesetzte 5-Minuten-Telemetrie-Aufzeichnung in MongoDB wurde bewusst zugunsten einer zustandslosen On-Demand-24h-Saisonsimulation ([`seasonalSimulation.ts`](./src/lib/energy/seasonalSimulation.ts)) zurückgebaut. Dadurch wächst die Datenbank nicht endlos, das System skaliert problemlos für viele Anlagen/Szenarien, und Nutzer können sofort zwischen allen vier Jahreszeiten und drei Wetter-Tagestypen vergleichen.
   - **Wiederverwendbarer `ScenarioWorkspace`:** Cockpit (`/`), Erfassen (`/szenarien/neu`) und Bearbeiten (`/szenarien/[id]/bearbeiten`) teilen sich eine gemeinsame Workspace-Komponente, um konsistentes Verhalten sicherzustellen.
 
 ### 3.5 Validate
@@ -194,41 +191,19 @@ Eigenheimbesitzende und Interessierte an Photovoltaik-, Batteriespeicher- und E-
 - **Nachweise:** Relevante Codestellen siehe [`api/geocoding/+server.ts`](./src/routes/api/geocoding/+server.ts), [`weather.ts`](./src/lib/server/weather.ts), [`calculator.ts`](./src/lib/energy/calculator.ts), [`WeatherCard.svelte`](./src/lib/components/WeatherCard.svelte) und [`ScenarioWorkspace.svelte`](./src/lib/components/ScenarioWorkspace.svelte); Live-Verifikation über `/api/geocoding?q=Bern` und `/api/weather?lat=...&lon=...`.
 - **Bezug zur Evaluation:** Nein.
 
-#### 4.1.3 Persistente Live-Telemetrie, 5-Minuten-Aggregation & historischer Zeitreihen-Chart (MongoDB)
-- **Beschreibung & Nutzen:** Das Cockpit zeichnet Live-Snapshots (`solarKw`, `consumptionTotalKw`, `batteryKwh` inkl. Kontextfeldern wie `evChargerKw`, `gridKw`, `gridImportKw`, `autarkyPct`, `pvKwp`, `batteryCapacityKwh`, `location`) dauerhaft in MongoDB auf, aggregiert sie serverseitig in 5-Minuten-Buckets (UTC) und visualisiert den Verlauf unterhalb der Verbrauchersteuerung im Chart **«Verlauf (5-Minuten-Intervalle)»** (Anzeige in `Europe/Zurich`) mit zwei Y-Achsen (`kW` links für Solarertrag & Gesamtverbrauch, `kWh` rechts für Batteriespeicher), Zeitraum-Umschalter (`6h`, `24h`, `7d`), Tooltip inkl. `sampleCount`, Live-Sync-Badge sowie automatischem 60-Sekunden-Refresh und 5-Minuten-Rollover.
-- **Benötigte Umgebungsvariablen (server-only in `.env` bzw. Netlify Environment Variables):**
-  - `MONGODB_URI` *(Pflicht)* – MongoDB-Verbindungszeichenfolge (wird ausschliesslich serverseitig über [`src/env.ts`](./src/env.ts) / `$app/env/private` geladen, niemals im Frontend).
-  - `MONGODB_DB_NAME` *(Optional, Default: `entraik_energyflow`)* – Ziel-Datenbank.
-  - `TELEMETRY_DEFAULT_SITE_ID` *(Optional, Default: `demo-zurich`)* – Standard-`siteId` für Live-Snapshots und Zeitreihen.
-  - `TELEMETRY_COLLECTOR_ENABLED` *(Optional)* – Steuert den lokalen Hintergrund-Collector (`true` lokal als Standard; auf Netlify übernimmt automatisch die Scheduled Function [`netlify/functions/telemetry-tick.mts`](./netlify/functions/telemetry-tick.mts) alle 5 Minuten).
-  - `TELEMETRY_CRON_SECRET` *(Optional)* – Bearer-Secret zum Absichern von `POST /api/telemetry/tick` (wird von der Netlify Scheduled Function automatisch mitgesendet, falls gesetzt).
-- **Hintergrundbetrieb & Reset-Logik:**
-  - Die Collection `energy_live_state` speichert die aktive Anlagenkonfiguration (inkl. Verbraucher, Grundlast, Batterieladestand, PV-Grösse und Standort) dauerhaft in MongoDB.
-  - Auch ohne geöffneten Browser schreibt `runTelemetryTick()` (strikt synchron zum 5-Minuten-Raster `:00, :05, :10, …`, lokal via Collector und auf Netlify via Scheduled Function) die Zeit live weiter: aktuelles Open-Meteo-Wetter wird abgefragt, die Batterie nimmt überschüssigen Strom auf (`+P · 5/60 h`) und gibt ihn bei Defizit mit Wirkungsgrad **η = 0.9** bis `0 %` (`0.0 kWh`) wieder ab (`-P_abgabe / 0.9 · 5/60 h`), und der 5-Minuten-Bucket wird aktualisiert.
-  - **Verbraucheränderungen** (Grundlast, Verbraucher-Kacheln, Wallbox-kW) laufen nahtlos ohne Datenverlust mit dem neuen Verbrauchswert weiter.
-  - **Änderungen an Solarleistung (PV) oder Standort (`location`)** öffnen im Live-Cockpit zuerst einen Bestätigungsdialog ([`ConfirmResetModal.svelte`](./src/lib/components/ConfirmResetModal.svelte)); nach Bestätigung setzt `POST /api/telemetry/reset` `energy_samples_raw` und `energy_buckets_5m` zurück und startet die Aufzeichnung mit der neuen Anlage/Location neu.
-- **MongoDB-Collections & Index-Setup (automatisch & idempotent beim ersten Zugriff via [`src/lib/server/telemetry.ts`](./src/lib/server/telemetry.ts)):**
-  - `energy_samples_raw`: MongoDB Time-Series-Collection (`timeField: "timestamp"`, `metaField: "siteId"`, `granularity: "minutes"`, 30 Tage TTL) + Index `{ siteId: 1, timestamp: -1 }`.
-  - `energy_buckets_5m`: Aggregierte 5-Minuten-Intervalle (UTC `bucketStart` auf `:00, :05, :10, ...` gerundet) mit **Unique-Index** `{ siteId: 1, bucketStart: 1 }`.
-  - `energy_live_state`: Aktiver persistenter Anlagenzustand pro `siteId` mit **Unique-Index** `{ siteId: 1 }`.
-  - Optionales manuelles Index-Setup (falls vorab in `mongosh` gewünscht):
-    ```js
-    db.createCollection('energy_samples_raw', {
-      timeseries: { timeField: 'timestamp', metaField: 'siteId', granularity: 'minutes' },
-      expireAfterSeconds: 2592000
-    });
-    db.energy_samples_raw.createIndex({ siteId: 1, timestamp: -1 });
-    db.energy_buckets_5m.createIndex({ siteId: 1, bucketStart: 1 }, { unique: true });
-    db.energy_live_state.createIndex({ siteId: 1 }, { unique: true });
-    ```
-- **Lokaler Testablauf:**
-  1. `.env` anhand von `.env.example` befüllen und Entwicklungsserver starten (`npm run dev`).
-  2. Cockpit unter `http://localhost:5173/` öffnen, Regler/Verbraucher verstellen und prüfen, dass das Badge **`Live · MongoDB`** aktualisiert wird und im Chart *«Verlauf (5-Minuten-Intervalle)»* der aktuelle 5-Minuten-Bucket erscheint.
-  3. API-Endpunkte direkt testen:
-     - `POST /api/telemetry/ingest` (JSON mit `solarKw`, `consumptionTotalKw`, `batteryKwh`) -> schreibt Raw-Sample + 5-Min-Bucket.
-     - `GET /api/telemetry/latest` -> liefert den aktuellsten Snapshot inkl. `syncedAt`.
-     - `GET /api/telemetry/series?range=24h&interval=5m` -> liefert die nach `bucketStart` sortierten 5-Minuten-Buckets.
-- **Umsetzung:** [`src/lib/energy/telemetry.ts`](./src/lib/energy/telemetry.ts), [`src/lib/server/telemetry.ts`](./src/lib/server/telemetry.ts), [`src/lib/server/telemetryCollector.ts`](./src/lib/server/telemetryCollector.ts), [`src/hooks.server.ts`](./src/hooks.server.ts), [`src/routes/api/telemetry/*`](./src/routes/api/telemetry/ingest/+server.ts), [`src/lib/components/EnergyHistoryChart.svelte`](./src/lib/components/EnergyHistoryChart.svelte) und [`src/lib/components/ScenarioWorkspace.svelte`](./src/lib/components/ScenarioWorkspace.svelte).
+#### 4.1.3 On-Demand 24-Stunden-Saisonvergleich (4 Jahreszeiten & 3 Wetter-Tagestypen)
+- **Beschreibung & Nutzen:** Unterhalb der Verbrauchersteuerung berechnet das Cockpit verzögerungsfrei vier repräsentative 24-Stunden-Verläufe (**Winter**, **Frühling**, **Sommer**, **Herbst**) im 15-Minuten-Raster und stellt sie in einem responsiven 2×2-Raster (mobil untereinander) mit Dual-Y-Achsen (`kW` links für Solar & Gesamtverbrauch, `kWh` rechts für den Batteriespeicher), Tages-KPIs (Solar/Tag, Verbrauch/Tag, Netzbezug, Netzeinspeisung, Autarkiegrad), interaktivem Hover-Tooltip und aktueller Live-Uhrzeit-Markierung (`Europe/Zurich`) dar.
+- **Drei realitätsnahe Wetter-Tagestypen (`Sonnig` · `Wechselhaft` · `Bewölkt`):**
+  - Über einen 3-Wege-Umschalter im Header der Saison-Card lässt sich das simulierte Tageswetter direkt wechseln – alle vier Saison-Diagramme und der Live-Energiefluss im Cockpit aktualisieren sich synchron:
+    - **Sonnig (`sunny`):** Klare Clear-Sky-Glockenkurve (`100 %` des saisonalen Solarertrags).
+    - **Wechselhaft (`partly_cloudy`):** Deterministische Wolkenzug-Modulation über den Tagesverlauf (~`61–62 %` Tagesertrag mit sichtbaren Wolkeneinbrüchen und Sonnenfenstern, sodass das Speicher-Puffern unmittelbar sichtbar wird).
+    - **Bewölkt (`cloudy`):** Flachere Diffuslicht-Kurve (~`22 %` im Winter bei Hochnebel bzw. ~`26 %` in den übrigen Jahreszeiten).
+  - **Stabile Vergleichsskala:** Die Y-Achse bleibt am sonnigen Peak-Potenzial verankert (`getSeasonalSunnyPeakKw()`), sodass beim Wechsel auf *Wechselhaft* oder *Bewölkt* nicht künstlich hineingezoomt wird und der Ertragsrückgang proportional sichtbar bleibt.
+- **Zeitabhängige Tages-Verbraucherprofile & Cockpit-Synchronisation:**
+  - *Licht* (`0.3 kW`) schaltet sich automatisch in den saisonalen Dunkelstunden ein, *Kochen* (`2.2 kW`) lässt sich getrennt für Mittag (`12:00–12:45`) und Abend (`18:00–19:00`) steuern, *Waschmaschine* (`1.8 kW`) läuft `13:00–15:00`, und das *E-Auto* bietet sowohl einen Leistungsregler (`0–11 kW`) als auch einen 24h-Zeitspannen-Dual-Slider (Default `18:00–21:00`).
+  - Zwei vorgeschaltete Einschwing-Tage sorgen für realistische Start- und End-Ladestände um `00:00`/`24:00`. Der gewählte Saison- und Wetter-Stand zur aktuellen Schweizer Uhrzeit wird über `extractLiveEnergyFlowFromSeason()` direkt im oberen Energie-Cockpit angezeigt.
+- **Abgrenzung & Architekturentscheidung:** Im Rahmen der iterativen Weiterentwicklung wurde eine frühere 5-Minuten-MongoDB-Telemetrie-Aufzeichnung bewusst zurückgebaut und durch diese zustandslose On-Demand-Simulation ersetzt. Dadurch entstehen keine unbegrenzt wachsenden Zeitreihen-Collections, MongoDB speichert schlank ausschliesslich die `scenarios`-Collection, und die Simulation skaliert ohne Zusatzlast auf beliebig viele Anlagen und Szenarien.
+- **Umsetzung:** [`src/lib/energy/seasonalSimulation.ts`](./src/lib/energy/seasonalSimulation.ts), [`src/lib/components/SeasonalEnergyCharts.svelte`](./src/lib/components/SeasonalEnergyCharts.svelte), [`src/lib/components/ConsumerToggleCard.svelte`](./src/lib/components/ConsumerToggleCard.svelte), [`src/lib/components/EnergyFlowDiagram.svelte`](./src/lib/components/EnergyFlowDiagram.svelte) und [`src/lib/components/ScenarioWorkspace.svelte`](./src/lib/components/ScenarioWorkspace.svelte).
 - **Bezug zur Evaluation:** Nein.
 
 ---
@@ -252,7 +227,7 @@ In diesem Projekt wurde KI gezielt als Coding-Assistent im Rahmen eines struktur
 ### 6.1 KI-Tools
 - **Eingesetzte Tools:** Antigravity Coding-Agent (Gemini-basiert) in der lokalen Entwicklungsumgebung.
 - **Zweck & Umfang:** Schrittweise Unterstützung bei Projekt-Scaffolding (SvelteKit 3 + Tailwind CSS v4), Ausarbeitung der Architektur- und Datenmodelldokumentation, Implementierung von Svelte-5-Komponenten, Form Actions, MongoDB-CRUD-Logik, Client-/Server-Validierungen, Fehler- und Statusanzeigen sowie Aufbereitung der Dokumentation (`README.md`, `AGENTS.md`, `docs/*`).
-- **Eigene Leistung (Abgrenzung):** Eigenständige Produktidee («Entraik – Smart Energy Cockpit»), Bereitstellung der visuellen UI-Vorlage ([Bildvorlage.png](./Bildvorlage.png)), Vorgabe der Anforderungen und des 6-stufigen Arbeitsplans, inhaltliche Steuerung und Freigabe vor jedem Schritt, fachliche Kritik am vereinfachten Solar-Faktor (inkl. konkreter Korrekturvorgabe zur Einbindung der Globalstrahlung und korrekter Nacht-Berechnung `0.0 kW`), Einrichtung von MongoDB Atlas (`cluster0`) inkl. `.env`, eigenständiges Testen aller Workflows, Git-Management/Pushes sowie Einrichtung des Netlify-Deployments.
+- **Eigene Leistung (Abgrenzung):** Eigenständige Produktidee («Entraik – Smart Energy Cockpit»), Bereitstellung der visuellen UI-Vorlage ([Bildvorlage.png](./Bildvorlage.png)), Vorgabe der Anforderungen und des 6-stufigen Arbeitsplans, inhaltliche Steuerung und Freigabe vor jedem Schritt, fachliche Kritik am vereinfachten Solar-Faktor (inkl. Korrekturvorgabe zur Einbindung der Globalstrahlung und Nacht-Berechnung `0.0 kW`), Architekturentscheidung zum Wechsel von 5-Minuten-Telemetrie auf den On-Demand-24h-Saisonvergleich mit drei Wetter-Tagestypen (*Sonnig*, *Wechselhaft*, *Bewölkt*), gestalterisches Review zur einheitlichen Card- und H2/H3-Hierarchie, Einrichtung von MongoDB Atlas (`cluster0`) inkl. `.env`, eigenständiges Testen aller Workflows, Git-Management/Pushes sowie Einrichtung des Netlify-Deployments.
 
 ### 6.2 Vorgehen mit KI
 - **Arbeitsablauf & Aufgabenverteilung:** Strikte **Plan-first-Arbeitsweise** in 6 klar getrennten Schritten. Vor jeder grösseren Änderung erstellte der Agent einen kompakten Plan inkl. betroffener Dateien; die Umsetzung erfolgte erst nach expliziter Prüfung und Freigabe. Produktive Zugangsdaten, MongoDB-Atlas-Konfiguration, Git-Pushes und Netlify-Deployment blieben in eigener Hand.

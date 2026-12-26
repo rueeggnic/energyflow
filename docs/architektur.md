@@ -125,7 +125,7 @@ Die Berechnungslogik ist **isomorph** (rein funktional, keine DOM- oder DB-Abhä
 ### Domänen- & Server-Module
 - `src/lib/energy/types.ts` – Typdefinitionen, Verbraucher-Katalog (`0.3`, `2.2`, `1.8`, `11.0 kW`), Slider-Grenzen & Standardwerte.
 - `src/lib/energy/calculator.ts` – `calculateEnergyFlow(config, weather)` & Formatierungshelfer.
-- `src/lib/energy/seasonalSimulation.ts` – On-Demand 24h-Saisonsimulation (Winter, Frühling, Sommer, Herbst im 15-Min-Raster inkl. Speicher-Einschwingen & Tages-KPIs).
+- `src/lib/energy/seasonalSimulation.ts` – On-Demand 24h-Saisonsimulation (Winter, Frühling, Sommer, Herbst für 3 Wetter-Tagestypen *Sonnig*, *Wechselhaft* und *Bewölkt* im 15-Min-Raster inkl. Speicher-Einschwingen, fester sonniger Y-Achsen-Referenz & Tages-KPIs).
 - `src/lib/energy/validation.ts` – Gemeinsame Eingabevalidierung für Client & Server.
 - `src/lib/server/db.ts` – MongoDB-Connection-Helper *(bereits erstellt)*.
 - `src/lib/server/scenarios.ts` – MongoDB-CRUD-Repository (`listScenarios`, `getScenarioById`, `createScenario`, `updateScenario`, `deleteScenario`).
@@ -136,7 +136,7 @@ Die Berechnungslogik ist **isomorph** (rein funktional, keine DOM- oder DB-Abhä
 - `SystemSliders.svelte` – Karte «Deine Anlage» mit 3 farbcodierten Schiebereglern (PV amber, Batterie grün, Grundverbrauch blau).
 - `EnergyFlowDiagram.svelte` – Interaktives 5-Knoten-Diagramm (PV, Batterie, Haus, Wallbox, Stromnetz) mit dynamischen Pfeilen, Status-Badges und Legende.
 - `ConsumerToggleCard.svelte` – Interaktive Verbraucher-Kacheln (Licht, Kochen Mittag & Abend, Waschmaschine, E-Auto mit kW- und 24h-Zeitspannen-Slider).
-- `SeasonalEnergyCharts.svelte` – Responsives 2×2-Raster (Desktop) / gestapelt (Mobile) mit 24h-Verlaufsdiagrammen für Winter, Frühling, Sommer und Herbst (Solar, Verbrauch Total, Batteriespeicher).
+- `SeasonalEnergyCharts.svelte` – Responsives 2×2-Raster (Desktop) / gestapelt (Mobile) mit 24h-Verlaufsdiagrammen für Winter, Frühling, Sommer und Herbst (Solar, Verbrauch Total, Batteriespeicher), 3-Wege-Wetter-Umschalter (*Sonnig* / *Wechselhaft* / *Bewölkt*) und stabiler Y-Achse auf Basis des sonnigen Peaks.
 - `ScenarioSavePanel.svelte` – Eingabeformular für Name, Standort, Status und Beschreibung sowie Speichern-/Aktualisieren-Button.
 - `ScenarioWorkspace.svelte` – Zusammengesetzter Cockpit-Arbeitsbereich (wiederverwendet auf `/`, `/szenarien/neu` und `/szenarien/[id]/bearbeiten`).
 - `ScenarioCard.svelte` – Szenario-Eintrag für `/szenarien` mit Kennzahlen und Aktionen (Laden, Bearbeiten, Löschen).

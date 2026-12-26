@@ -105,6 +105,15 @@
   - Responsives 2×2-Raster über bestehendes Tailwind CSS Grid (`grid-cols-1 md:grid-cols-2`) statt zusätzlicher Bootstrap-Abhängigkeit.
   - Abwärtskompatibles Mapping älterer MongoDB-Szenarien (`cooking` -> `cookingDinner`, Default-Ladezeitfenster `18:00–21:00`).
 
+### Erweiterung – Wetter-Tagestypen im Saisonvergleich & Vereinheitlichung der Card-Optik (2026-12-26)
+- **Anlass / Ziel:** Realitätsnähere Abbildung unterschiedlicher Wetterbedingungen im 24h-Saisonvergleich (neben *Sonnig* auch *Wechselhaft* und *Bewölkt*) sowie einheitliche visuelle Hierarchie aller Cockpit-Cards.
+- **KI-Unterstützung:** Erweiterung von `src/lib/energy/seasonalSimulation.ts` (`WeatherDayType`, deterministische Wolkenzug- und Diffuslicht-Modulation, `getSeasonalSunnyPeakKw`), Integration des 3-Wege-Wetter-Umschalters in `SeasonalEnergyCharts.svelte` inkl. Live-Synchronisation mit `EnergyFlowDiagram.svelte` und `ScenarioWorkspace.svelte`, Vereinheitlichung aller äusseren `<h2>`-Abschnittstitel (`18 px` bold) und kleineren internen `<h3>`-Card-Titel (`15 px` semibold) über alle Cockpit-Komponenten sowie Aktualisierung von `README.md`, `docs/architektur.md` und `docs/ki-einsatz.md`.
+- **Eigene Steuerung / Prüfung:** Fachlicher Hinweis auf fehlende *Wechselhaft*- und *Bewölkt*-Tage im Saisonvergleich, visuelles Review der Card-Konsistenz inkl. klarer Vorgabe zur H2/H3-Grössenabstufung (Card-Titel kleiner als Abschnittstitel ausserhalb) sowie Plan-Freigabe.
+- **Besondere Entscheidungen:**
+  - Deterministische Wolken-Modulation (~61–62 % Tagesertrag bei *Wechselhaft*, ~22–26 % Diffuslicht bei *Bewölkt*) statt Zufallswerten für flackerfreie Slider-Interaktion und reproduzierbare Vergleiche.
+  - Verankerung der Y-Achse am sonnigen Peak (`getSeasonalSunnyPeakKw()`), damit der Ertragsrückgang beim Umschalten proportional sichtbar bleibt.
+  - Einheitliches Card-Layout über alle 5 Hauptabschnitte (`<h2>` ausserhalb, `<h3>` innerhalb) zur besseren Übersichtlichkeit.
+
 ---
 
 ## Reflexionsnotizen (für Kapitel 6.3 der README)
