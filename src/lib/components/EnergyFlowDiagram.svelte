@@ -1,6 +1,11 @@
 <script lang="ts">
 	import { formatBatteryStatus, formatGridLabel } from '#lib/energy/calculator.ts';
-	import { SEASONS, type SeasonKey } from '#lib/energy/seasonalSimulation.ts';
+	import {
+		SEASONS,
+		getWeatherDayDefinition,
+		type SeasonKey,
+		type WeatherDayType
+	} from '#lib/energy/seasonalSimulation.ts';
 	import type { EnergyFlowSummary, EnergySystemConfig } from '#lib/energy/types.ts';
 
 	interface Props {
@@ -9,6 +14,7 @@
 		batterySocPercent?: number;
 		selectedSeason?: SeasonKey;
 		onSelectSeason?: (season: SeasonKey) => void;
+		selectedWeatherDay?: WeatherDayType;
 		liveClockLabel?: string;
 	}
 
@@ -18,8 +24,13 @@
 		batterySocPercent,
 		selectedSeason,
 		onSelectSeason,
+		selectedWeatherDay,
 		liveClockLabel
 	}: Props = $props();
+
+	let weatherDayLabel = $derived(
+		selectedWeatherDay ? getWeatherDayDefinition(selectedWeatherDay).label : null
+	);
 
 	let displayedBatterySoc = $derived(
 		typeof batterySocPercent === 'number' ? batterySocPercent : config.batterySocPercent
@@ -38,13 +49,16 @@
 	let gridFlowActive = $derived(Math.abs(summary.gridPowerKw) > 0);
 </script>
 
-<section class="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-xs sm:p-6">
+<div class="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-xs sm:p-6">
 	<div class="flex flex-wrap items-center justify-between gap-3">
 		<div>
-			<h3 class="text-base font-bold tracking-tight text-slate-900">So fliesst deine Energie</h3>
+			<h3 class="text-[15px] font-semibold tracking-tight text-slate-800">
+				So fliesst deine Energie
+			</h3>
 			{#if liveClockLabel}
-				<p class="mt-0.5 text-[11px] text-slate-500">
-					Live-Stand aus dem Saison-Verlauf · {liveClockLabel} Uhr
+				<p class="mt-0.5 text-xs text-slate-500">
+					Live-Stand aus dem Saison-Verlauf · {liveClockLabel} Uhr{#if weatherDayLabel}
+						· {weatherDayLabel}{/if}
 				</p>
 			{/if}
 		</div>
@@ -366,4 +380,4 @@
 			{/if}
 		</span>
 	</div>
-</section>
+</div>

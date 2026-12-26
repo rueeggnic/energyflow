@@ -71,9 +71,9 @@
 
 	let heading = $derived(
 		mode === 'edit'
-			? 'Szenario aktualisieren'
+			? 'Änderungen in MongoDB übernehmen'
 			: mode === 'create'
-				? 'Szenario validieren & in MongoDB speichern'
+				? 'Konfiguration validieren & in MongoDB speichern'
 				: 'Aktuelle Simulation als Szenario speichern'
 	);
 
@@ -86,10 +86,10 @@
 	);
 </script>
 
-<section class="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-xs sm:p-6">
+<div class="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-xs sm:p-6">
 	<div class="flex flex-wrap items-center justify-between gap-2">
 		<div>
-			<h3 class="text-base font-bold text-slate-900">{heading}</h3>
+			<h3 class="text-[15px] font-semibold tracking-tight text-slate-800">{heading}</h3>
 			<p class="mt-0.5 text-xs text-slate-500">
 				Die eingestellten Schieberegler und Verbraucher werden zusammen mit der berechneten
 				Netzbilanz in MongoDB persistiert.
@@ -327,7 +327,7 @@
 			</button>
 		</div>
 	</form>
-</section>
+</div>
 
 {#if feedback?.message}
 	{#key feedback.message + (feedback.scenarioId ?? '')}

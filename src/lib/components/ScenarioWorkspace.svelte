@@ -11,7 +11,8 @@
 		extractLiveEnergyFlowFromSeason,
 		getCurrentSeasonKey,
 		simulateAllSeasons,
-		type SeasonKey
+		type SeasonKey,
+		type WeatherDayType
 	} from '#lib/energy/seasonalSimulation.ts';
 	import {
 		CONFIG_LIMITS,
@@ -155,9 +156,12 @@
 	});
 
 	let selectedSeason = $state<SeasonKey>(getCurrentSeasonKey());
+	let selectedWeatherDay = $state<WeatherDayType>('sunny');
 	let liveNow = $state<Date>(new Date());
 
-	let seasonalSimulations = $derived(simulateAllSeasons(config, selectedLocation.latitude));
+	let seasonalSimulations = $derived(
+		simulateAllSeasons(config, selectedLocation.latitude, selectedWeatherDay)
+	);
 	let activeSeasonSimulation = $derived(
 		seasonalSimulations.find((sim) => sim.season.key === selectedSeason) ?? seasonalSimulations[0]
 	);
@@ -375,6 +379,13 @@
 				? 'Konfiguriere deine Anlage, prüfe den Energiefluss & 24h-Saisonvergleich und speichere das Szenario.'
 				: 'Deine Energie. Dein Zuhause. Entdecke, was in deiner Anlage steckt.'
 	);
+	let saveSectionHeading = $derived(
+		mode === 'edit'
+			? 'Szenario aktualisieren'
+			: mode === 'create'
+				? 'Neues Szenario speichern'
+				: 'Szenario speichern'
+	);
 </script>
 
 <div class="mx-auto max-w-7xl px-4 py-7 sm:px-6 lg:px-8">
@@ -422,43 +433,61 @@
 	<!-- Zweispaltiges Cockpit -->
 	<div class="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-12">
 		<!-- Linke Spalte: Anlage & Wetter -->
-		<aside class="space-y-4 lg:col-span-4 xl:col-span-3">
-			<h2 class="text-sm font-bold text-slate-800">Anlage &amp; Wetter</h2>
+		<aside class="lg:col-span-4 xl:col-span-3" aria-labelledby="system-weather-heading">
+			<h2
+				id="system-weather-heading"
+				class="mb-3 text-lg font-bold tracking-tight text-slate-900"
+			>
+				Anlage &amp; Wetter
+			</h2>
 
-			<WeatherCard
-				weather={currentWeather}
-				{location}
-				solarKw={summary.solarKw}
-				refreshing={refreshingWeather}
-				onRefresh={refreshWeather}
-				onSelectLocation={handleLocationSelect}
-			/>
+			<div class="space-y-4">
+				<WeatherCard
+					weather={currentWeather}
+					{location}
+					solarKw={summary.solarKw}
+					refreshing={refreshingWeather}
+					onRefresh={refreshWeather}
+					onSelectLocation={handleLocationSelect}
+				/>
 
-			<SystemSliders
-				bind:pvKwp={config.pvKwp}
-				bind:batteryCapacityKwh={config.batteryCapacityKwh}
-				bind:baseLoadKw={config.baseLoadKw}
-			/>
+				<SystemSliders
+					bind:pvKwp={config.pvKwp}
+					bind:batteryCapacityKwh={config.batteryCapacityKwh}
+					bind:baseLoadKw={config.baseLoadKw}
+				/>
+			</div>
 		</aside>
 
 		<!-- Rechte Spalte: Energiefluss, Verbraucher, 24h-Saisonvergleich & Speichern -->
-		<div class="space-y-6 lg:col-span-8 xl:col-span-9">
-			<div>
-				<h2 class="mb-4 text-sm font-bold text-slate-800">Interaktives Energie-Cockpit</h2>
+		<div class="space-y-8 lg:col-span-8 xl:col-span-9">
+			<section aria-labelledby="cockpit-section-heading">
+				<h2
+					id="cockpit-section-heading"
+					class="mb-3 text-lg font-bold tracking-tight text-slate-900"
+				>
+					Interaktives Energie-Cockpit
+				</h2>
 				<EnergyFlowDiagram
 					{config}
 					{summary}
 					batterySocPercent={liveSnapshot.batterySocPercent}
 					{selectedSeason}
 					onSelectSeason={(next) => (selectedSeason = next)}
+					{selectedWeatherDay}
 					liveClockLabel={liveSnapshot.clockLabel}
 				/>
-			</div>
+			</section>
 
-			<div>
-				<div class="mb-3 flex items-center justify-between gap-2">
-					<h2 class="text-sm font-bold text-slate-800">Verbraucher interaktiv steuern</h2>
-					<span class="text-xs text-slate-400">Tagesprofil für alle 4 Jahreszeiten</span>
+			<section aria-labelledby="consumers-section-heading">
+				<div class="mb-3 flex flex-wrap items-baseline justify-between gap-2">
+					<h2
+						id="consumers-section-heading"
+						class="text-lg font-bold tracking-tight text-slate-900"
+					>
+						Verbraucher interaktiv steuern
+					</h2>
+					<span class="text-xs text-slate-500">Tagesprofil für alle 4 Jahreszeiten</span>
 				</div>
 
 				<div class="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
@@ -483,31 +512,59 @@
 						/>
 					{/each}
 				</div>
-			</div>
+			</section>
 
-			<SeasonalEnergyCharts
-				{config}
-				latitude={selectedLocation.latitude}
-				location={selectedLocation.label}
-				simulations={seasonalSimulations}
-				{selectedSeason}
-				onSelectSeason={(next) => (selectedSeason = next)}
-				liveHour={liveSnapshot.liveHour}
-			/>
+			<section aria-labelledby="seasonal-charts-heading">
+				<div class="mb-3 flex flex-wrap items-center justify-between gap-2">
+					<h2
+						id="seasonal-charts-heading"
+						class="text-lg font-bold tracking-tight text-slate-900"
+					>
+						24-Stunden-Saisonvergleich
+					</h2>
+					<span
+						class="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700"
+					>
+						<span class="h-1.5 w-1.5 rounded-full bg-emerald-500"></span>
+						On-Demand Simulation
+					</span>
+				</div>
 
-			<ScenarioSavePanel
-				{mode}
-				{action}
-				scenarioId={mode === 'edit' ? initialScenario?.id : undefined}
-				bind:name
-				bind:location
-				bind:description
-				bind:status
-				{config}
-				{summary}
-				{feedback}
-				onReset={handleReset}
-			/>
+				<SeasonalEnergyCharts
+					{config}
+					latitude={selectedLocation.latitude}
+					location={selectedLocation.label}
+					simulations={seasonalSimulations}
+					{selectedSeason}
+					onSelectSeason={(next) => (selectedSeason = next)}
+					{selectedWeatherDay}
+					onSelectWeatherDay={(next) => (selectedWeatherDay = next)}
+					liveHour={liveSnapshot.liveHour}
+				/>
+			</section>
+
+			<section aria-labelledby="scenario-save-heading">
+				<h2
+					id="scenario-save-heading"
+					class="mb-3 text-lg font-bold tracking-tight text-slate-900"
+				>
+					{saveSectionHeading}
+				</h2>
+
+				<ScenarioSavePanel
+					{mode}
+					{action}
+					scenarioId={mode === 'edit' ? initialScenario?.id : undefined}
+					bind:name
+					bind:location
+					bind:description
+					bind:status
+					{config}
+					{summary}
+					{feedback}
+					onReset={handleReset}
+				/>
+			</section>
 		</div>
 	</div>
 </div>

@@ -408,7 +408,7 @@
 					type="button"
 					onclick={openEditor}
 					title="Standort ändern"
-					class="group mt-0.5 inline-flex max-w-full items-center gap-1.5 rounded-md text-left text-sm font-medium text-slate-700 transition-colors hover:text-emerald-700 focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:outline-none"
+					class="group mt-1 inline-flex max-w-full items-center gap-1.5 rounded-md text-left text-[15px] font-semibold tracking-tight text-slate-800 transition-colors hover:text-emerald-700 focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:outline-none"
 				>
 					<span class="truncate">{displayLocation}</span>
 					<svg
@@ -427,7 +427,9 @@
 					</svg>
 				</button>
 			{:else}
-				<p class="mt-0.5 truncate text-sm font-medium text-slate-700">{displayLocation}</p>
+				<h3 class="mt-1 truncate text-[15px] font-semibold tracking-tight text-slate-800">
+					{displayLocation}
+				</h3>
 			{/if}
 
 			<p class="mt-3 text-lg font-bold tracking-tight text-slate-900">

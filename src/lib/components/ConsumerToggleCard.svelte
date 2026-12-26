@@ -146,7 +146,7 @@
 	</div>
 
 	<div class="mt-4">
-		<p class="text-xs font-medium text-slate-700">{consumer.label}</p>
+		<p class="text-sm font-semibold text-slate-800">{consumer.label}</p>
 		<p
 			class="mt-0.5 text-xl font-bold tracking-tight {active
 				? 'text-slate-900'
@@ -166,7 +166,7 @@
 	<div
 		class="group flex flex-col justify-between rounded-2xl border p-4 text-left transition-all {active
 			? 'border-emerald-300 bg-emerald-50/40 shadow-sm ring-1 ring-emerald-200'
-			: 'border-slate-200/80 bg-white shadow-2xs hover:border-slate-300 hover:shadow-xs'}"
+			: 'border-slate-200/80 bg-white shadow-xs hover:border-slate-300 hover:shadow-sm'}"
 	>
 		<div>
 			<div class="flex w-full items-start justify-between gap-2">
@@ -175,7 +175,7 @@
 			</div>
 
 			<div class="mt-3">
-				<p class="text-xs font-medium text-slate-700">Wird gekocht?</p>
+				<p class="text-sm font-semibold text-slate-800">Wird gekocht?</p>
 				<p class="mt-0.5 text-[11px] text-slate-400">Mittag &amp; Abend wählen</p>
 			</div>
 		</div>
@@ -228,7 +228,7 @@
 	<div
 		class="group flex flex-col justify-between rounded-2xl border p-4 text-left transition-all {active
 			? 'border-emerald-300 bg-emerald-50/40 shadow-sm ring-1 ring-emerald-200'
-			: 'border-slate-200/80 bg-white shadow-2xs hover:border-slate-300 hover:shadow-xs'}"
+			: 'border-slate-200/80 bg-white shadow-xs hover:border-slate-300 hover:shadow-sm'}"
 	>
 		<button
 			type="button"
@@ -319,7 +319,7 @@
 		aria-pressed={active}
 		class="group flex flex-col justify-between rounded-2xl border p-4 text-left transition-all {active
 			? 'border-emerald-300 bg-emerald-50/40 shadow-sm ring-1 ring-emerald-200'
-			: 'border-slate-200/80 bg-white shadow-2xs hover:border-slate-300 hover:shadow-xs'}"
+			: 'border-slate-200/80 bg-white shadow-xs hover:border-slate-300 hover:shadow-sm'}"
 	>
 		{@render cardHeaderAndValue()}
 	</button>

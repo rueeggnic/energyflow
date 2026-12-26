@@ -1,9 +1,13 @@
 <script lang="ts">
 	import {
+		WEATHER_DAY_OPTIONS,
+		getSeasonalSunnyPeakKw,
+		getWeatherDayDefinition,
 		simulateAllSeasons,
 		type SeasonKey,
 		type SeasonalChartPoint,
-		type SeasonalDaySimulation
+		type SeasonalDaySimulation,
+		type WeatherDayType
 	} from '#lib/energy/seasonalSimulation.ts';
 	import type { EnergySystemConfig } from '#lib/energy/types.ts';
 
@@ -14,6 +18,8 @@
 		simulations?: SeasonalDaySimulation[];
 		selectedSeason?: SeasonKey;
 		onSelectSeason?: (season: SeasonKey) => void;
+		selectedWeatherDay?: WeatherDayType;
+		onSelectWeatherDay?: (weatherDay: WeatherDayType) => void;
 		liveHour?: number;
 	}
 
@@ -24,6 +30,8 @@
 		simulations,
 		selectedSeason,
 		onSelectSeason,
+		selectedWeatherDay,
+		onSelectWeatherDay,
 		liveHour
 	}: Props = $props();
 
@@ -62,14 +70,28 @@
 		return Math.ceil(nice * magnitude * 10) / 10;
 	}
 
-	let seasonalSimulations = $derived(simulations ?? simulateAllSeasons(config, latitude));
+	let localWeatherDay = $state<WeatherDayType>('sunny');
+	let activeWeatherDay = $derived<WeatherDayType>(selectedWeatherDay ?? localWeatherDay);
+	let weatherDayMeta = $derived(getWeatherDayDefinition(activeWeatherDay));
+
+	function handleSelectWeatherDay(next: WeatherDayType) {
+		if (onSelectWeatherDay) {
+			onSelectWeatherDay(next);
+		} else {
+			localWeatherDay = next;
+		}
+	}
+
+	let seasonalSimulations = $derived(
+		simulations ?? simulateAllSeasons(config, latitude, activeWeatherDay)
+	);
 	let liveX = $derived(
 		typeof liveHour === 'number' && Number.isFinite(liveHour) ? xForHour(liveHour) : null
 	);
 
-	// Einheitliche Y-Achsen-Skalierung über alle 4 Saisons für direkten visuellen Vergleich
+	// Einheitliche Y-Achsen-Skalierung über alle 4 Saisons & fest am sonnigen Peak-Maximum verankert
 	let sharedAxes = $derived.by(() => {
-		let maxKwRaw = 0;
+		let maxKwRaw = getSeasonalSunnyPeakKw(config.pvKwp, latitude);
 		let maxKwhRaw = Math.max(0, config.batteryCapacityKwh);
 
 		for (const sim of seasonalSimulations) {
@@ -207,31 +229,89 @@
 	}
 </script>
 
-<section
-	class="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-xs sm:p-6"
-	aria-labelledby="seasonal-charts-heading"
->
-	<!-- Kopfbereich -->
+<div class="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-xs sm:p-6">
+	<!-- Kopfbereich innerhalb der Card -->
 	<div class="flex flex-wrap items-start justify-between gap-3">
 		<div>
-			<div class="flex flex-wrap items-center gap-2.5">
-				<h2
-					id="seasonal-charts-heading"
-					class="text-base font-bold tracking-tight text-slate-900"
-				>
-					24-Stunden-Saisonvergleich
-				</h2>
-				<span
-					class="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700"
-				>
-					<span class="h-1.5 w-1.5 rounded-full bg-emerald-500"></span>
-					On-Demand Simulation
-				</span>
-			</div>
-			<p class="mt-1 text-xs text-slate-500">
-				Typischer 24h-Tagesverlauf für Solarertrag, Gesamtverbrauch (kW) und Batteriespeicher (kWh)
-				· {location}
+			<h3 class="text-[15px] font-semibold tracking-tight text-slate-800">
+				Tagesverlauf nach Jahreszeit
+			</h3>
+			<p class="mt-0.5 text-xs text-slate-500">
+				{weatherDayMeta.shortLabel} ({weatherDayMeta.description}) · {location}
 			</p>
+		</div>
+
+		<!-- Wetter-Tagestyp Umschalter -->
+		<div
+			class="inline-flex rounded-xl border border-slate-200 bg-slate-50 p-0.5"
+			role="group"
+			aria-label="Wetter-Tagestyp für Simulation wählen"
+		>
+			{#each WEATHER_DAY_OPTIONS as option (option.key)}
+				{@const isSelected = activeWeatherDay === option.key}
+				<button
+					type="button"
+					onclick={() => handleSelectWeatherDay(option.key)}
+					aria-pressed={isSelected}
+					title={option.description}
+					class="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-semibold transition-colors {isSelected
+						? 'bg-white text-slate-900 shadow-xs'
+						: 'text-slate-500 hover:text-slate-800'}"
+				>
+					{#if option.key === 'sunny'}
+						<svg
+							class="h-3.5 w-3.5 {isSelected ? 'text-amber-500' : 'text-slate-400'}"
+							viewBox="0 0 24 24"
+							fill="none"
+							stroke="currentColor"
+							stroke-width="2"
+							aria-hidden="true"
+						>
+							<circle cx="12" cy="12" r="4" />
+							<path
+								stroke-linecap="round"
+								d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32 1.41-1.41"
+							/>
+						</svg>
+					{:else if option.key === 'partly_cloudy'}
+						<svg
+							class="h-3.5 w-3.5 {isSelected ? 'text-amber-500' : 'text-slate-400'}"
+							viewBox="0 0 24 24"
+							fill="none"
+							stroke="currentColor"
+							stroke-width="2"
+							aria-hidden="true"
+						>
+							<path
+								stroke-linecap="round"
+								stroke-linejoin="round"
+								d="M12 3v1.5M5.6 5.6l1.1 1.1M18.4 5.6l-1.1 1.1M8.5 11.5a3.5 3.5 0 0 1 6.6-1.5"
+							/>
+							<path
+								stroke-linecap="round"
+								stroke-linejoin="round"
+								d="M7 19h10a3.5 3.5 0 0 0 .5-6.96A4.5 4.5 0 0 0 8.8 11 3.5 3.5 0 0 0 7 19Z"
+							/>
+						</svg>
+					{:else}
+						<svg
+							class="h-3.5 w-3.5 {isSelected ? 'text-slate-600' : 'text-slate-400'}"
+							viewBox="0 0 24 24"
+							fill="none"
+							stroke="currentColor"
+							stroke-width="2"
+							aria-hidden="true"
+						>
+							<path
+								stroke-linecap="round"
+								stroke-linejoin="round"
+								d="M6.5 19h11a4 4 0 0 0 .8-7.92A5.5 5.5 0 0 0 7.6 9.5 4 4 0 0 0 6.5 19Z"
+							/>
+						</svg>
+					{/if}
+					<span>{option.label}</span>
+				</button>
+			{/each}
 		</div>
 	</div>
 
@@ -547,6 +627,7 @@
 						>
 							<p class="font-bold text-slate-900">
 								{season.label} · {activePoint.point.label} Uhr
+								<span class="font-medium text-slate-500">· {weatherDayMeta.label}</span>
 							</p>
 							<div class="mt-1.5 space-y-1">
 								<div class="flex items-center justify-between gap-2">
@@ -635,4 +716,4 @@
 			Einheitliche Skala über alle 4 Jahreszeiten · 15-Min-Raster
 		</span>
 	</div>
-</section>
+</div>

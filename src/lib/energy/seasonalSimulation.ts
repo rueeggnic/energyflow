@@ -9,6 +9,39 @@ import {
 } from '#lib/energy/types.ts';
 
 export type SeasonKey = 'winter' | 'spring' | 'summer' | 'autumn';
+export type WeatherDayType = 'sunny' | 'partly_cloudy' | 'cloudy';
+
+export interface WeatherDayDefinition {
+	key: WeatherDayType;
+	label: string;
+	shortLabel: string;
+	description: string;
+}
+
+export const WEATHER_DAY_OPTIONS: readonly WeatherDayDefinition[] = [
+	{
+		key: 'sunny',
+		label: 'Sonnig',
+		shortLabel: 'Sonniger Tag',
+		description: 'Klarer Himmel · 100 % saisonaler Solarertrag'
+	},
+	{
+		key: 'partly_cloudy',
+		label: 'Wechselhaft',
+		shortLabel: 'Wechselhafter Tag',
+		description: 'Sonne-Wolken-Mix · ca. 60 % Ertrag mit Wolkenzügen'
+	},
+	{
+		key: 'cloudy',
+		label: 'Bewölkt',
+		shortLabel: 'Bewölkter Tag',
+		description: 'Geschlossene Wolkendecke · ca. 25 % Diffuslicht-Ertrag'
+	}
+] as const;
+
+export function getWeatherDayDefinition(weatherDay: WeatherDayType): WeatherDayDefinition {
+	return WEATHER_DAY_OPTIONS.find((item) => item.key === weatherDay) ?? WEATHER_DAY_OPTIONS[0];
+}
 
 export interface SeasonDefinition {
 	key: SeasonKey;
@@ -86,6 +119,7 @@ export interface SeasonalChartPoint {
 
 export interface SeasonalDaySimulation {
 	season: SeasonDefinition;
+	weatherDay: WeatherDayType;
 	points: SeasonalChartPoint[];
 	totals: {
 		solarKwh: number;
@@ -129,29 +163,90 @@ export function formatHourLabel(hour: number): string {
 	return `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
 }
 
-function computeSeasonalSolarKw(
-	pvKwp: number,
-	season: SeasonDefinition,
-	hour: number,
-	latitude = 47.3769
-): number {
-	const safePv = Math.max(0, pvKwp);
-	if (safePv <= 0) return 0;
-
+function computeSeasonalLatFactor(season: SeasonDefinition, latitude = 47.3769): number {
 	// Dezente Breitengrad-Anpassung relativ zur Schweiz (~47.4° N)
 	const absLat = Math.min(66, Math.max(0, Math.abs(latitude)));
 	const latOffset = (47.4 - absLat) / 47.4; // positiv südlicher, negativ nördlicher
 	const seasonalLatSensitivity =
 		season.key === 'winter' ? 0.35 : season.key === 'summer' ? 0.08 : 0.18;
-	const latFactor = Math.min(1.22, Math.max(0.55, 1 + latOffset * seasonalLatSensitivity));
+	return Math.min(1.22, Math.max(0.55, 1 + latOffset * seasonalLatSensitivity));
+}
+
+/**
+ * Liefert das maximale sonnige Peak-Potenzial (kW) über alle 4 Jahreszeiten
+ * als stabile Y-Achsen-Referenz beim Umschalten zwischen Sonnig, Wechselhaft und Bewölkt.
+ */
+export function getSeasonalSunnyPeakKw(pvKwp: number, latitude = 47.3769): number {
+	const safePv = Math.max(0, pvKwp);
+	if (safePv <= 0) return 0;
+
+	let maxKw = 0;
+	for (const season of SEASONS) {
+		const latFactor = computeSeasonalLatFactor(season, latitude);
+		const peakKw = safePv * Math.min(1, Math.max(0, season.peakYieldFactor * latFactor));
+		if (peakKw > maxKw) {
+			maxKw = peakKw;
+		}
+	}
+	return round2(maxKw);
+}
+
+function computeWeatherModulation(
+	weatherDay: WeatherDayType,
+	seasonKey: SeasonKey,
+	dayFraction: number
+): { bellExponent: number; transmission: number } {
+	if (weatherDay === 'sunny') {
+		return { bellExponent: 1.35, transmission: 1 };
+	}
+
+	if (weatherDay === 'partly_cloudy') {
+		// Deterministische Wolkenzüge über den Tag (~58–62 % Tagesertrag, sichtbare Einbrüche & Sonnenfenster)
+		const rawTransmission =
+			0.62 +
+			0.19 * Math.sin(2 * Math.PI * 2.5 * dayFraction + 0.4) +
+			0.11 * Math.cos(2 * Math.PI * 4.5 * dayFraction - 0.3);
+		return {
+			bellExponent: 1.35,
+			transmission: Math.min(0.88, Math.max(0.32, rawTransmission))
+		};
+	}
+
+	// Bewölkt: flachere Diffuslicht-Kurve (~22–28 % Tagesertrag, im Winter bei Hochnebel etwas tiefer)
+	const baseDiffuse = seasonKey === 'winter' ? 0.2 : 0.24;
+	const gentleWave = 0.03 * Math.sin(2 * Math.PI * 1.5 * dayFraction + 0.5);
+	return {
+		bellExponent: 1.05,
+		transmission: Math.min(0.32, Math.max(0.15, baseDiffuse + gentleWave))
+	};
+}
+
+function computeSeasonalSolarKw(
+	pvKwp: number,
+	season: SeasonDefinition,
+	hour: number,
+	latitude = 47.3769,
+	weatherDay: WeatherDayType = 'sunny'
+): number {
+	const safePv = Math.max(0, pvKwp);
+	if (safePv <= 0) return 0;
 
 	if (hour <= season.sunriseHour || hour >= season.sunsetHour) {
 		return 0;
 	}
 
+	const latFactor = computeSeasonalLatFactor(season, latitude);
 	const dayFraction = (hour - season.sunriseHour) / (season.sunsetHour - season.sunriseHour);
-	const bellCurve = Math.pow(Math.sin(Math.PI * dayFraction), 1.35);
-	const yieldFactor = Math.min(1, Math.max(0, season.peakYieldFactor * latFactor * bellCurve));
+	const { bellExponent, transmission } = computeWeatherModulation(
+		weatherDay,
+		season.key,
+		dayFraction
+	);
+	const bellCurve = Math.pow(Math.sin(Math.PI * dayFraction), bellExponent);
+	const yieldFactor = Math.min(
+		1,
+		Math.max(0, season.peakYieldFactor * latFactor * bellCurve * transmission)
+	);
 	return round2(safePv * yieldFactor);
 }
 
@@ -280,7 +375,8 @@ function stepBatteryInterval(
 export function simulateSeasonalDay(
 	config: EnergySystemConfig,
 	season: SeasonDefinition,
-	latitude = 47.3769
+	latitude = 47.3769,
+	weatherDay: WeatherDayType = 'sunny'
 ): SeasonalDaySimulation {
 	const capacity = Math.max(0, config.batteryCapacityKwh);
 	let batteryKwh = 0;
@@ -290,7 +386,7 @@ export function simulateSeasonalDay(
 		for (let step = 0; step < STEPS_PER_DAY; step++) {
 			const hour = step * STEP_HOURS;
 			const midHour = hour + STEP_HOURS / 2;
-			const solarKw = computeSeasonalSolarKw(config.pvKwp, season, midHour, latitude);
+			const solarKw = computeSeasonalSolarKw(config.pvKwp, season, midHour, latitude, weatherDay);
 			const { totalKw } = computeHourlyConsumption(config, season, hour);
 			const result = stepBatteryInterval(batteryKwh, capacity, solarKw, totalKw, STEP_HOURS);
 			batteryKwh = result.nextKwh;
@@ -309,7 +405,7 @@ export function simulateSeasonalDay(
 	for (let step = 0; step < STEPS_PER_DAY; step++) {
 		const hour = step * STEP_HOURS;
 		const midHour = hour + STEP_HOURS / 2;
-		const solarKw = computeSeasonalSolarKw(config.pvKwp, season, midHour, latitude);
+		const solarKw = computeSeasonalSolarKw(config.pvKwp, season, midHour, latitude, weatherDay);
 		const { totalKw, evKw } = computeHourlyConsumption(config, season, hour);
 		const result = stepBatteryInterval(batteryKwh, capacity, solarKw, totalKw, STEP_HOURS);
 
@@ -367,6 +463,7 @@ export function simulateSeasonalDay(
 
 	return {
 		season,
+		weatherDay,
 		points,
 		totals: {
 			solarKwh: round1(solarKwh),
@@ -382,9 +479,10 @@ export function simulateSeasonalDay(
 
 export function simulateAllSeasons(
 	config: EnergySystemConfig,
-	latitude = 47.3769
+	latitude = 47.3769,
+	weatherDay: WeatherDayType = 'sunny'
 ): SeasonalDaySimulation[] {
-	return SEASONS.map((season) => simulateSeasonalDay(config, season, latitude));
+	return SEASONS.map((season) => simulateSeasonalDay(config, season, latitude, weatherDay));
 }
 
 /**

@@ -29,7 +29,7 @@
 </script>
 
 <section class="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-xs">
-	<h3 class="text-base font-bold text-slate-900">Deine Anlage</h3>
+	<h3 class="text-[15px] font-semibold tracking-tight text-slate-800">Deine Anlage</h3>
 	<p class="mt-0.5 text-xs text-slate-500">Passe die Werte deiner Anlage an.</p>
 
 	<div class="mt-5 space-y-5">
